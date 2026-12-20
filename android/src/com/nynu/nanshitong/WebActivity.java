@@ -152,6 +152,8 @@ public class WebActivity extends Activity {
      */
     public static final String EXTRA_GOAL = "goal";
     public static final String GOAL_EAMS = "eams";
+    /** GOAL_EAMS 成功后回传识别到的教务基址（支持校内直连与校外 WebVPN 重写前缀）。 */
+    public static final String RESULT_JW_BASE = "jw_base";
 
     private static final int REQ_FILE = 1001;
     /** 网页要定位时那次系统权限申请（见 onGeolocationPermissionsShowPrompt）。 */
@@ -751,6 +753,13 @@ public class WebActivity extends Activity {
 
         startUrl = url;
         lastUrl = url;
+        if (goalEams && !url.toLowerCase(java.util.Locale.ROOT).contains("authserver.nynu.edu.cn")
+                && !url.toLowerCase(java.util.Locale.ROOT).contains("nysyjw.nynu.edu.cn")) {
+            try {
+                Toast.makeText(this, "登录 WebVPN 后点击进入「教务系统」，进入首页将自动返回同步",
+                        Toast.LENGTH_LONG).show();
+            } catch (Throwable ignored) { }
+        }
         // `#` 后面那段（不含 #）。学工那套是 hash 路由，进去会被 shiro 的
         // 一次 302 把 hash 打掉，回来得靠这个补（见 startHash 的注释）。
         int hashAt = url.indexOf('#');
@@ -1141,10 +1150,26 @@ public class WebActivity extends Activity {
                 // 放在 persistBack 之后：会话得先搬进 java.net 罐子，主界面接着
                 // 同步时用的是那个罐子，搬晚一步就是「刚登上又说没登录」。
                 if (goalEams && isEamsHome(u)) {
-                    // 确保 authserver（CASTGC）和青果教务（http /nysfjw JSESSIONID）都被搬进 java.net 罐子
+                    String jwBase = extractJwBase(u);
+                    // 确保 authserver（CASTGC）与当前教务基址（直连或 WebVPN 代理前缀）Cookie 均搬进 java.net 罐子
                     persistBack("https://authserver.nynu.edu.cn/authserver/");
-                    persistBack("http://nysyjw.nynu.edu.cn/nysfjw/");
-                    try { setResult(RESULT_OK); } catch (Throwable ignored) { }
+                    if (jwBase != null && !jwBase.isEmpty()) {
+                        String low = jwBase.toLowerCase(java.util.Locale.ROOT);
+                        if (low.contains("nysyjw.nynu.edu.cn")) {
+                            persistBack("http://nysyjw.nynu.edu.cn/nysfjw/");
+                        } else {
+                            String origin = originOf(jwBase);
+                            if (!origin.isEmpty()) persistBack(origin);
+                            persistBack(jwBase + "/");
+                        }
+                    } else {
+                        persistBack("http://nysyjw.nynu.edu.cn/nysfjw/");
+                    }
+                    try {
+                        Intent res = new Intent();
+                        res.putExtra(RESULT_JW_BASE, jwBase == null ? "" : jwBase);
+                        setResult(RESULT_OK, res);
+                    } catch (Throwable ignored) { }
                     finish();
                 }
             }
@@ -3330,18 +3355,64 @@ public class WebActivity extends Activity {
      * 也可能不再渲染那个框，于是错密码被当成成功，主界面接着同步一次、
      * 失败，用户看到的还是原来那句错。宁可漏判（用户自己按返回），不要误判。
      */
-    private static boolean isEamsHome(String u) {
+    private static String hostOfUrl(String u) {
+        if (u == null || u.isEmpty()) return "";
+        try {
+            String h = Uri.parse(u).getHost();
+            return h == null ? "" : h.toLowerCase(java.util.Locale.ROOT);
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static String originOf(String u) {
+        if (u == null || u.isEmpty()) return "";
+        try {
+            Uri uri = Uri.parse(u);
+            String sch = uri.getScheme();
+            String host = uri.getHost();
+            if (sch == null || host == null) return "";
+            int port = uri.getPort();
+            return sch + "://" + host + (port > 0 ? (":" + port) : "") + "/";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    /** 从当前教务地址提取基址（直连：http://nysyjw.nynu.edu.cn/nysfjw；WebVPN：https://vpn/.../nysfjw）。 */
+    private static String extractJwBase(String u) {
+        if (u == null || u.isEmpty()) return "";
+        String clean = u;
+        int q = clean.indexOf('?');
+        if (q >= 0) clean = clean.substring(0, q);
+        int h = clean.indexOf('#');
+        if (h >= 0) clean = clean.substring(0, h);
+        String low = clean.toLowerCase(java.util.Locale.ROOT);
+        int idx = low.indexOf("/nysfjw/");
+        if (idx < 0) {
+            if (low.endsWith("/nysfjw")) return clean;
+            return "";
+        }
+        return clean.substring(0, idx + "/nysfjw".length());
+    }
+
+    private boolean isEamsHome(String u) {
         if (u == null || u.isEmpty()) return false;
         String s = u.toLowerCase(java.util.Locale.ROOT);
         if (s.indexOf("authserver.nynu.edu.cn") >= 0) return false;
-        if (s.indexOf("nysyjw.nynu.edu.cn") < 0) return false;
-        if (s.indexOf("/nysfjw/") < 0) return false;
-        // 排除仍在登录/CAS回调中间态的地址
+        // 排除仍在 WebVPN / CAS 登录回调中间态的地址
         if (s.indexOf("caslogin") >= 0 || s.indexOf("login.action") >= 0
-                || s.indexOf("login.jsp") >= 0 || s.indexOf("ticket=") >= 0) {
+                || s.indexOf("login.jsp") >= 0 || s.indexOf("ticket=") >= 0
+                || s.indexOf("/users/sign_in") >= 0 || s.indexOf("wrdvpn/login") >= 0) {
             return false;
         }
-        return true;
+        String host = hostOfUrl(u);
+        String startHost = hostOfUrl(startUrl);
+        boolean allowedHost = host.equals("nysyjw.nynu.edu.cn")
+                || host.equals("nynu.edu.cn") || host.endsWith(".nynu.edu.cn")
+                || (!startHost.isEmpty() && host.equals(startHost));
+        if (!allowedHost) return false;
+        return s.indexOf("/nysfjw/") >= 0;
     }
 
     // ------------------------------------------------------------ 导航

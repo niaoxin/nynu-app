@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
      *    再跟 app.js / version.json 对账。所以改版本号时这里必须跟着改，
      *    而且**不能删掉这段字符串**（正则找不到会直接判构建失败）。
      */
-    public static final String UA_TAG = " NanShiTong/0.1.22";
+    public static final String UA_TAG = " NanShiTong/0.1.23";
 
     private WebView web;
 
@@ -393,10 +393,16 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, code, data);
         if (req != REQ_EAMS_LOGIN) return;
         if (web == null) return;
+        String jwBase = "";
+        if (code == RESULT_OK && data != null) {
+            String raw = data.getStringExtra(WebActivity.RESULT_JW_BASE);
+            if (raw != null) jwBase = raw.trim();
+        }
         try {
             web.evaluateJavascript(
                     "window.__eamsWeb&&window.__eamsWeb("
-                            + (code == RESULT_OK ? "1" : "0") + ")", null);
+                            + (code == RESULT_OK ? "1" : "0") + ","
+                            + org.json.JSONObject.quote(jwBase) + ")", null);
         } catch (Throwable ignored) {
             // 页面正在重建：最坏是按钮状态没刷新，下次再点一次就好。
         }

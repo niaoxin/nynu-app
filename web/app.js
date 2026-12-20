@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.22';
-const APP_CODE = 23;
+const APP_VERSION = '0.1.23';
+const APP_CODE = 24;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -12796,6 +12796,26 @@ function accRows() {
     text: say[s.id], act: act[s.id],
   }));
 
+  // 南师通：校外 WebVPN 开关与地址配置（紧跟「教务系统」）
+  if (window.NynuAdapter && typeof NynuAdapter.webvpnStatus === 'function') {
+    const ws = NynuAdapter.webvpnStatus();
+    const jwIdx = rows.findIndex((r) => r.id === 'jw');
+    const vpnRow = {
+      id: 'webvpn',
+      k: '校外 WebVPN',
+      on: !!ws.ready,
+      warn: !!(ws.useWebvpn && !ws.ready),
+      text: ws.useWebvpn
+        ? (ws.ready
+            ? ('已连接 · ' + (ws.host || 'WebVPN'))
+            : ('已开启 · ' + (ws.host || '待配置') + ' · 待登录'))
+        : '校内直连 · 点此开启校外访问',
+      act: ws.useWebvpn ? '管理' : '配置',
+    };
+    if (jwIdx >= 0) rows.splice(jwIdx + 1, 0, vpnRow);
+    else rows.push(vpnRow);
+  }
+
   // 南师通：已移除「校园门户」与「财务处」账号行
   // 完美校园（v15）：2026-11-22 用户要求挪到**最后一行**，理由见下面那处 push。
 
@@ -12846,6 +12866,8 @@ function paintAccCount() {
 const ACC_ICO = {
   jw: '<rect x="4" y="4.2" width="16" height="15.6" rx="2.2"/><path d="M8 9.2h8"/>' +
       '<path d="M8 12.6h8"/><path d="M8 16h4.8"/>',
+  webvpn: '<path d="M12 3.6 5.2 6.6v5c0 4.2 2.9 7.8 6.8 8.8 3.9-1 6.8-4.6 6.8-8.8v-5z"/>' +
+          '<path d="M9.4 12.2l1.8 1.8 3.6-3.8"/>',
   cx: '<path d="m3 9 9-4.4L21 9l-9 4.4z"/><path d="M7 11.2V16c0 1.4 2.2 2.4 5 2.4s5-1 5-2.4v-4.8"/>',
   portal: '<circle cx="12" cy="12" r="8.4"/><path d="M3.6 12h16.8"/>' +
           '<path d="M12 3.6c2.4 2.3 3.6 5.1 3.6 8.4s-1.2 6.1-3.6 8.4C9.6 18.1 8.4 15.3 8.4 12S9.6 5.9 12 3.6z"/>',
@@ -12922,6 +12944,10 @@ $('accList').addEventListener('click', (e) => {
   if (who === 'jw') {
     // 未绑定时没有可解绑的东西 ⇒ 回「我的」让他在那张表单上绑
     if (accState().jw === 'on') unbindJw(); else switchTab('me');
+    return;
+  }
+  if (who === 'webvpn') {
+    openWebvpnSheet();
     return;
   }
   if (who === 'cx') {
@@ -16506,6 +16532,8 @@ async function doBind() {
     }
     switchTab('schedule');
     renderMe();
+    if (typeof renderAccounts === 'function') renderAccounts();
+    if (typeof paintAccCount === 'function') paintAccCount();
     // applyPayload 里的 prefetchExams() 是同步跑到第一个 await 的，
     // 所以这时 prefetchTotal 已经知道有几个学期要补。告诉用户一声 ——
     // 不然他以后切学期时那一下等待还是没来由的。
@@ -16728,6 +16756,89 @@ function bindWebShow(on) {
   if (b) b.hidden = !(on && NATIVE);
 }
 
+function openWebvpnSheet() {
+  if (!window.NynuAdapter || typeof NynuAdapter.webvpnStatus !== 'function') {
+    toast('当前版本不支持 WebVPN 配置');
+    return;
+  }
+  const old = document.getElementById('nstVpnSheet');
+  if (old) old.remove();
+  const ws = NynuAdapter.webvpnStatus();
+
+  const mask = document.createElement('div');
+  mask.id = 'nstVpnSheet';
+  mask.style.cssText =
+    'position:fixed;inset:0;z-index:999;background:rgba(14,21,34,.42);' +
+    'display:flex;align-items:flex-end;justify-content:center;padding:12px;';
+
+  const card = document.createElement('div');
+  card.style.cssText =
+    'width:100%;max-width:440px;background:var(--card,#fff);color:var(--text,#0e1522);' +
+    'border-radius:20px;padding:18px 18px 16px;box-shadow:0 16px 40px rgba(14,21,34,.22);';
+
+  const statusText = ws.useWebvpn
+    ? (ws.ready
+        ? ('已识别教务代理前缀：' + ws.cachedJwBase)
+        : '尚未识别到教务首页，点下方「立即登录 WebVPN」并进入教务系统即可自动完成。')
+    : '当前为校园网直连模式。离校或用流量时，请开启此开关。';
+
+  card.innerHTML =
+    '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">' +
+      '<div style="font-size:17px;font-weight:700;">校外 WebVPN 连接</div>' +
+      '<button type="button" id="nstVpnClose" style="border:0;background:transparent;color:var(--sub,#5a6b85);font-size:20px;padding:4px 8px;line-height:1;">×</button>' +
+    '</div>' +
+    '<label style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:0.5px solid var(--line,rgba(14,21,34,.1));font-size:15px;">' +
+      '<span>启用校外 WebVPN</span>' +
+      '<input type="checkbox" id="nstVpnToggle"' + (ws.useWebvpn ? ' checked' : '') + ' style="width:20px;height:20px;accent-color:var(--accent,#2f6bee);" />' +
+    '</label>' +
+    '<div style="margin-top:12px;">' +
+      '<div style="font-size:12px;color:var(--sub,#5a6b85);margin-bottom:6px;">WebVPN 地址（默认南阳师范学院 WebVPN）</div>' +
+      '<input type="url" id="nstVpnUrl" value="' + esc(ws.webvpnBase || 'https://webvpn.nynu.edu.cn') + '" ' +
+        'placeholder="https://webvpn.nynu.edu.cn" ' +
+        'style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:12px;border:1px solid var(--line,rgba(14,21,34,.14));background:var(--row-bg,#f0f5fd);color:var(--text,#0e1522);font-size:14px;" />' +
+    '</div>' +
+    '<div id="nstVpnTip" style="margin-top:10px;font-size:12px;line-height:1.5;color:var(--sub,#5a6b85);word-break:break-all;">' + esc(statusText) + '</div>' +
+    '<div style="display:flex;gap:8px;margin-top:14px;">' +
+      '<button type="button" id="nstVpnSave" style="flex:1;height:42px;border-radius:12px;border:1px solid var(--line,rgba(14,21,34,.14));background:var(--row-bg,#f0f5fd);color:var(--text,#0e1522);font-size:14px;font-weight:600;">仅保存</button>' +
+      '<button type="button" id="nstVpnLogin" style="flex:1.4;height:42px;border-radius:12px;border:0;background:var(--accent,#2f6bee);color:#fff;font-size:14px;font-weight:600;">立即登录 WebVPN</button>' +
+    '</div>';
+
+  mask.appendChild(card);
+  document.body.appendChild(mask);
+
+  const close = () => { mask.remove(); };
+  mask.addEventListener('click', (ev) => { if (ev.target === mask) close(); });
+  card.querySelector('#nstVpnClose').addEventListener('click', close);
+
+  function saveVpnFromSheet() {
+    const on = !!card.querySelector('#nstVpnToggle').checked;
+    const url = card.querySelector('#nstVpnUrl').value.trim();
+    const res = NynuAdapter.saveConfig({ useWebvpn: on, webvpnBase: url });
+    if (!res || !res.ok) {
+      card.querySelector('#nstVpnTip').textContent = (res && res.error) || '保存失败';
+      return null;
+    }
+    if (typeof renderAccounts === 'function') renderAccounts();
+    if (typeof paintAccCount === 'function') paintAccCount();
+    return res.config;
+  }
+
+  card.querySelector('#nstVpnSave').addEventListener('click', () => {
+    const cfg = saveVpnFromSheet();
+    if (!cfg) return;
+    toast(cfg.useWebvpn ? '已开启校外 WebVPN' : '已切回校园网直连');
+    close();
+  });
+
+  card.querySelector('#nstVpnLogin').addEventListener('click', async () => {
+    card.querySelector('#nstVpnToggle').checked = true;
+    const cfg = saveVpnFromSheet();
+    if (!cfg) return;
+    close();
+    await bindByWeb();
+  });
+}
+
 /** 点「改成在网页里登录」：先记下框里的账号密码（回来存凭据要用），再开窗口。 */
 async function bindByWeb() {
   const user = $('inUser').value.trim();
@@ -16737,6 +16848,7 @@ async function bindByWeb() {
   if (!NATIVE) { tip.textContent = '网页登录只在手机 App 里能用'; return; }
   WEBUSER = user;
   WEBPWD = pass;
+  const useVpn = !!(window.NynuAdapter && typeof NynuAdapter.loadConfig === 'function' && NynuAdapter.loadConfig().useWebvpn);
   const r = await api('/api/eams/web', {});
   if (!r || !r.ok) {
     tip.textContent = (r && r.error) || '打不开网页登录';
@@ -16745,7 +16857,9 @@ async function bindByWeb() {
   // 窗口已经开着，用户在网页里操作。按钮先收起来，免得他连点开两个窗口
   // （第二个窗口一登完就把第一个顶掉，回来分不清哪个结果算数）。
   bindWebShow(false);
-  tip.textContent = '在打开的网页里登录，登完会自动回来';
+  tip.textContent = useVpn
+    ? '请在 WebVPN 登录并点进「教务系统」，进入首页会自动返回同步'
+    : '在打开的网页里登录，登完会自动回来';
 }
 
 $('btnBindWeb').addEventListener('click', bindByWeb);
@@ -16753,10 +16867,10 @@ $('btnBindWeb').addEventListener('click', bindByWeb);
 /**
  * 网页登录窗口关掉了（主界面在 onActivityResult 里调）。
  *
- * `ok` 只有一种来源：网页那边**真的看见了教务首页**（`homeExt`）。
+ * `ok` 只有一种来源：网页那边**真的看见了教务首页**（直连或 WebVPN 下的 `/nysfjw/`）。
  * 没看见就是 0 —— 包括用户自己按返回（那就当放弃，把按钮还给他）。
  */
-window.__eamsWeb = async function (ok) {
+window.__eamsWeb = async function (ok, jwBase) {
   const tip = $('bindTip');
   if (!ok) {
     bindWebShow(true);
@@ -16766,13 +16880,17 @@ window.__eamsWeb = async function (ok) {
   if (tip) tip.textContent = '登录好了，正在同步…';
   try {
     // trusted：会话已经在罐子里了，别再去打那条登录接口。
+    // jwBase：WebActivity 识别到的实际教务基址（支持直连与任意高校 WebVPN 重写前缀）。
     const res = await api('/api/login', {
       username: WEBUSER, password: WEBPWD, remember: true, trusted: true,
+      jwBase: typeof jwBase === 'string' ? jwBase : '',
     });
     if (!res || !res.ok) {
-      if (tip) tip.textContent = (res && res.error) || '同步没成功';
+      const msg = (res && res.error) || '同步没成功';
+      if (tip) tip.textContent = msg;
+      toast(msg, 4500);
       bindWebShow(true);
-      reportProblem('eams_bind_web', reportCode(res), (res && res.error) || '', 'me');
+      reportProblem('eams_bind_web', reportCode(res), msg, 'me');
       return;
     }
     applyPayload(res, true);
@@ -16791,6 +16909,8 @@ window.__eamsWeb = async function (ok) {
     bindWebShow(false);
     switchTab('schedule');
     renderMe();
+    if (typeof renderAccounts === 'function') renderAccounts();
+    if (typeof paintAccCount === 'function') paintAccCount();
     const n = (res.courses || []).length;
     if (!sv.ok) {
       toast('登录成功，但密码没存住：' + sv.why + '。下次打开要重新输入', 6000);
@@ -16799,9 +16919,11 @@ window.__eamsWeb = async function (ok) {
     }
     if (sv.ok && !res.timetableError) askRemindAfterBind();
   } catch (e) {
-    if (tip) tip.textContent = e.message || '同步没成功';
+    const emsg = e.message || '同步没成功';
+    if (tip) tip.textContent = emsg;
+    toast(emsg, 4500);
     bindWebShow(true);
-    reportProblem('eams_bind_web', 'throw', e.message, 'me');
+    reportProblem('eams_bind_web', 'throw', emsg, 'me');
   }
 };
 

@@ -35,8 +35,8 @@
     jwGradesPage: 'http://nysyjw.nynu.edu.cn/nysfjw/student/xscj.chjfb.jsp',
     jwCasLogin: 'https://authserver.nynu.edu.cn/authserver/login?service=http%3A%2F%2Fnysyjw.nynu.edu.cn%2Fnysfjw%2Fcaslogin%3Floflag%3D12',
     authBase: 'https://authserver.nynu.edu.cn/authserver',
-    // 校外 WebVPN 暂缓接入，当前默认校园网直连
-    webvpnBase: '',
+    // 校外 WebVPN（默认关闭以保持校内直连；开启后登录 WebVPN 并进入教务系统即可自动识别代理前缀）
+    webvpnBase: 'https://webvpn.nynu.edu.cn',
     useWebvpn: false
   };
 
@@ -86,7 +86,33 @@
     return out;
   }
 
+  function hostOf(url) {
+    try {
+      var m = String(url || '').match(/^https?:\/\/([^/:?#]+)/i);
+      return m ? m[1].toLowerCase() : '';
+    } catch (e) { return ''; }
+  }
+
+  function originOf(url) {
+    try {
+      var m = String(url || '').match(/^(https?:\/\/[^/:?#]+(?::\d+)?)/i);
+      return m ? (m[1] + '/') : '';
+    } catch (e) { return ''; }
+  }
+
+  function isValidJwBase(url) {
+    var u = String(url || '').trim().replace(/\/+$/, '');
+    return /^https?:\/\/[^/?#]+\/.*\/nysfjw$/i.test(u) || /^https?:\/\/[^/?#]+\/nysfjw$/i.test(u);
+  }
+
+  function syncNativeWebvpnHost(webvpnUrl) {
+    if (window.Android && typeof window.Android.setWebvpnHost === 'function') {
+      try { window.Android.setWebvpnHost(String(webvpnUrl || '')); } catch (e) { /* ignore */ }
+    }
+  }
+
   function saveConfig(patch) {
+    var prev = loadConfig();
     var cur = loadConfig();
     if (patch && typeof patch === 'object') {
       if (typeof patch.webvpnBase === 'string') {
@@ -94,7 +120,7 @@
         if (u && !/^https?:\/\/[a-zA-Z0-9.-]+/i.test(u)) {
           return { ok: false, error: 'WebVPN 地址需以 http:// 或 https:// 开头' };
         }
-        cur.webvpnBase = u;
+        cur.webvpnBase = u || DEFAULT_CONFIG.webvpnBase;
       }
       if (typeof patch.useWebvpn === 'boolean') {
         cur.useWebvpn = patch.useWebvpn;
@@ -106,6 +132,15 @@
         webvpnBase: cur.webvpnBase,
         useWebvpn: cur.useWebvpn
       }));
+      // 切换 WebVPN 主机或显式清缓存时，清掉旧代理前缀，避免请求发往旧主机
+      if ((hostOf(prev.webvpnBase) !== hostOf(cur.webvpnBase)) || (patch && patch.clearWebvpnCache)) {
+        var m = loadMeta();
+        if (m && m.webvpnJwBase) {
+          delete m.webvpnJwBase;
+          saveMeta(m);
+        }
+      }
+      syncNativeWebvpnHost(cur.useWebvpn ? cur.webvpnBase : '');
     } catch (e) {
       return { ok: false, error: '配置保存失败：' + ((e && e.message) || e) };
     }
@@ -141,6 +176,46 @@
     cfg = cfg || loadConfig();
     if (cfg.useWebvpn && cfg.webvpnBase) return cfg.webvpnBase;
     return cfg.jwCasLogin;
+  }
+
+  function activeJwEndpoints(cfg, meta) {
+    cfg = cfg || loadConfig();
+    meta = meta || loadMeta();
+    if (cfg.useWebvpn) {
+      var vpnBase = String(meta.webvpnJwBase || '').trim().replace(/\/+$/, '');
+      if (!vpnBase || !isValidJwBase(vpnBase)) {
+        return { viaWebvpn: true, ready: false, jwBase: '', jwHome: '', jwTimetableMenu: '', jwTimetableGrid: '' };
+      }
+      return {
+        viaWebvpn: true,
+        ready: true,
+        jwBase: vpnBase,
+        jwHome: vpnBase + '/frame/homes.action',
+        jwTimetableMenu: vpnBase + '/student/xkjg.wdkb.jsp?menucode=S20301',
+        jwTimetableGrid: vpnBase + '/student/wsxk.xskcb10319.jsp'
+      };
+    }
+    return {
+      viaWebvpn: false,
+      ready: true,
+      jwBase: cfg.jwBase,
+      jwHome: cfg.jwHome,
+      jwTimetableMenu: cfg.jwTimetableMenu,
+      jwTimetableGrid: cfg.jwTimetableGrid
+    };
+  }
+
+  function webvpnStatus() {
+    var cfg = loadConfig();
+    var meta = loadMeta();
+    var vpnBase = String(meta.webvpnJwBase || '');
+    return {
+      useWebvpn: !!cfg.useWebvpn,
+      webvpnBase: cfg.webvpnBase || DEFAULT_CONFIG.webvpnBase,
+      host: hostOf(cfg.webvpnBase || DEFAULT_CONFIG.webvpnBase),
+      ready: !!(cfg.useWebvpn && vpnBase && isValidJwBase(vpnBase)),
+      cachedJwBase: vpnBase
+    };
   }
 
   // ------------------------------------------------------------------ 原生桥工具
@@ -530,7 +605,7 @@
     var url = String(r.url || '');
     var body = String(r.body || '');
     if (r.status === 401 || r.status === 403) return true;
-    if (/authserver\.nynu\.edu\.cn|caslogin|login\.jsp|login\.action/i.test(url)) return true;
+    if (/authserver\.nynu\.edu\.cn|caslogin|login\.jsp|login\.action|\/users\/sign_in|wrdvpn\/login|lyuapserver/i.test(url)) return true;
     // 页面本身已有课表表单 / 表格 / 隐藏学号参数，绝不是未登录页！
     if (/id=["']?mytable["']?|id=["']?ActionForm["']?|name=["']?menucode_current["']?|G_USER_CODE\s*=/i.test(body)) {
       return false;
@@ -554,14 +629,24 @@
   async function fetchTimetableLive(xnOverride, xqOverride) {
     var cfg = loadConfig();
     var meta = loadMeta();
+    var ep = activeJwEndpoints(cfg, meta);
+
+    if (ep.viaWebvpn && !ep.ready) {
+      var eNeedVpn = new Error('尚未完成校外 WebVPN 登录，请先点击「网页登录」登录 WebVPN 并进入教务系统');
+      eNeedVpn.kind = 'auth';
+      throw eNeedVpn;
+    }
 
     // 1. 先探测个人课表菜单页拿最新内部 xh 与默认 xn/xq（如有缓存且没指定覆盖则仍先轻量校验）
-    var menuRes = await httpReq('GET', cfg.jwTimetableMenu, '', cfg.jwHome);
+    var menuRes = await httpReq('GET', ep.jwTimetableMenu, '', ep.jwHome);
     if (!menuRes || menuRes.status === 0) {
-      throw new Error('连不上学校教务系统（' + ((menuRes && menuRes.error) || '请确认已连接校园网') + '）');
+      var netHint = ep.viaWebvpn
+        ? '请检查网络或重新通过校外 WebVPN 登录'
+        : '请确认已连接校园网，或前往「我的 → 账号管理 → 校外 WebVPN」开启校外访问';
+      throw new Error('连不上学校教务系统（' + ((menuRes && menuRes.error) || netHint) + '）');
     }
     if (looksLoggedOut(menuRes)) {
-      var eAuth = new Error('教务登录态已过期，请重新点击「网页登录」 ' + diagTag(menuRes, 'menu'));
+      var eAuth = new Error((ep.viaWebvpn ? 'WebVPN 或教务登录态已过期' : '教务登录态已过期') + '，请重新点击「网页登录」 ' + diagTag(menuRes, 'menu'));
       eAuth.kind = 'auth';
       throw eAuth;
     }
@@ -581,7 +666,7 @@
 
     // 如果菜单页不含内部 xh，尝试直连 SetRootPath.jsp 读取 G_USER_CODE
     if (!xh) {
-      var rootRes = await httpReq('GET', cfg.jwBase + '/custom/js/SetRootPath.jsp', '', cfg.jwHome);
+      var rootRes = await httpReq('GET', ep.jwBase + '/custom/js/SetRootPath.jsp', '', ep.jwHome);
       if (rootRes && rootRes.body) {
         var mCode = /G_USER_CODE\s*=\s*['"]([^'"]+)['"]/.exec(rootRes.body);
         if (mCode) xh = mCode[1].trim();
@@ -592,8 +677,8 @@
     }
 
     var rawParams = 'xn=' + xn + '&xq=' + xq + '&xh=' + xh;
-    var gridUrl = cfg.jwTimetableGrid + '?params=' + b64Encode(rawParams);
-    var gridRes = await httpReq('GET', gridUrl, '', cfg.jwTimetableMenu);
+    var gridUrl = ep.jwTimetableGrid + '?params=' + b64Encode(rawParams);
+    var gridRes = await httpReq('GET', gridUrl, '', ep.jwTimetableMenu);
     if (!gridRes || gridRes.status === 0) {
       throw new Error('读取课表失败（' + ((gridRes && gridRes.error) || '网络异常') + '）');
     }
@@ -619,19 +704,50 @@
       );
       throw err;
     }
-    saveMeta({
+    var nextMeta = {
       xn: parsed.xn || xn,
       xq: parsed.xq || xq,
       internalXh: parsed.internalXh || xh,
       studentId: (parsed.profile && parsed.profile.studentId) || meta.studentId || ''
-    });
+    };
+    if (meta.webvpnJwBase) nextMeta.webvpnJwBase = meta.webvpnJwBase;
+    saveMeta(nextMeta);
     return parsed;
   }
 
-  async function doSyncLive(loginUser, loginPwd) {
-    // 同步前主动从 WebView CookieManager 再搬一次 HTTP/HTTPS 两个域的 cookie，避免漏搬
+  async function doSyncLive(loginUser, loginPwd, jwBaseFromWeb) {
+    var cfg = loadConfig();
+    var meta = loadMeta();
+    // 接收 WebActivity 自动识别到的教务基址（兼容校内直连与任意高校 WebVPN 代理前缀）
+    if (typeof jwBaseFromWeb === 'string' && isValidJwBase(jwBaseFromWeb)) {
+      var cleanBase = jwBaseFromWeb.trim().replace(/\/+$/, '');
+      var jbHost = hostOf(cleanBase);
+      if (jbHost && jbHost !== 'nysyjw.nynu.edu.cn') {
+        meta.webvpnJwBase = cleanBase;
+        saveMeta(meta);
+        syncNativeWebvpnHost(jbHost);
+        if (!cfg.useWebvpn) {
+          saveConfig({ useWebvpn: true, webvpnBase: originOf(cleanBase).replace(/\/+$/, '') });
+          cfg = loadConfig();
+        }
+      } else if (jbHost === 'nysyjw.nynu.edu.cn' && meta.webvpnJwBase) {
+        delete meta.webvpnJwBase;
+        saveMeta(meta);
+      }
+    }
+
+    var ep = activeJwEndpoints(cfg, loadMeta());
+    // 同步前主动从 WebView CookieManager 再搬一次当前教务域 cookie，避免漏搬
     if (window.Android && typeof window.Android.syncCookies === 'function') {
-      try { window.Android.syncCookies('http://nysyjw.nynu.edu.cn/nysfjw/'); } catch (e0) { /* ignore */ }
+      try {
+        if (ep.viaWebvpn && ep.ready) {
+          var o = originOf(ep.jwBase);
+          if (o) window.Android.syncCookies(o);
+          window.Android.syncCookies(ep.jwBase + '/');
+        } else {
+          window.Android.syncCookies('http://nysyjw.nynu.edu.cn/nysfjw/');
+        }
+      } catch (e0) { /* ignore */ }
     }
     var tt = await fetchTimetableLive();
     var prof = tt.profile || {};
@@ -716,10 +832,18 @@
 
     if (path === '/api/nynu/config') {
       if (body && (Object.prototype.hasOwnProperty.call(body, 'webvpnBase') ||
-                   Object.prototype.hasOwnProperty.call(body, 'useWebvpn'))) {
-        return saveConfig(body);
+                   Object.prototype.hasOwnProperty.call(body, 'useWebvpn') ||
+                   Object.prototype.hasOwnProperty.call(body, 'clearWebvpnCache'))) {
+        var sv = saveConfig(body);
+        if (sv && sv.ok) sv.webvpn = webvpnStatus();
+        return sv;
       }
-      return { ok: true, config: loadConfig(), noticeSources: NYNU_NOTICE_SOURCES };
+      return {
+        ok: true,
+        config: loadConfig(),
+        webvpn: webvpnStatus(),
+        noticeSources: NYNU_NOTICE_SOURCES
+      };
     }
 
     if (path === '/api/nynu/apps') {
@@ -777,6 +901,7 @@
     if (path === '/api/state') {
       var cred = loadCredObj();
       var meta = loadMeta();
+      var ws = webvpnStatus();
       var user = (cred && cred.u) || meta.studentId || '';
       return {
         ok: true,
@@ -784,19 +909,23 @@
         username: user,
         credState: getCredState(),
         adapter: 'nynu-kingosoft',
-        useWebvpn: loadConfig().useWebvpn
+        useWebvpn: ws.useWebvpn,
+        webvpnBase: ws.webvpnBase,
+        webvpnReady: ws.ready
       };
     }
 
     if (path === '/api/eams/web') {
-      return openWebLogin(activeJwLogin());
+      var targetUrl = activeJwLogin();
+      if (loadConfig().useWebvpn) syncNativeWebvpnHost(targetUrl);
+      return openWebLogin(targetUrl);
     }
 
     if (path === '/api/login') {
       // 网页登录兜底成功后（trusted=true），直接带着 Cookie 拉取真实课表并保存绑定状态！
       if (body.trusted) {
         try {
-          return await doSyncLive(body.username, body.password);
+          return await doSyncLive(body.username, body.password, body.jwBase || '');
         } catch (e) {
           return { ok: false, kind: (e && e.kind) || 'net', error: (e && e.message) || String(e) };
         }
@@ -889,6 +1018,7 @@
     KingoParser: KingoParser,
     loadConfig: loadConfig,
     saveConfig: saveConfig,
+    webvpnStatus: webvpnStatus,
     handles: handles,
     handle: handle
   };

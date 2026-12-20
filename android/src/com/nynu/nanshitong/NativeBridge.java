@@ -317,14 +317,62 @@ public class NativeBridge {
         }
     }
 
-    /** 仅对南阳师范学院域读取 WebView CookieManager 的真实 Cookie，供原生 HttpURLConnection 直接携带。 */
+    /** 用户配置的校外 WebVPN 主机名（支持 *.nynu.edu.cn 以外的自定义反代域），持久化到 SharedPreferences。 */
+    private static volatile String sWebvpnHost = "";
+
+    private void loadWebvpnHostIfNeeded() {
+        if (sWebvpnHost != null && !sWebvpnHost.isEmpty()) return;
+        if (web == null) return;
+        try {
+            android.content.SharedPreferences sp = web.getContext()
+                    .getSharedPreferences("nst_cfg", android.content.Context.MODE_PRIVATE);
+            String saved = sp.getString("webvpn_host", "");
+            if (saved != null) sWebvpnHost = saved.trim().toLowerCase(java.util.Locale.ROOT);
+        } catch (Throwable ignored) { }
+    }
+
+    private void persistWebvpnHost(String raw) {
+        String host = "";
+        if (raw != null && !raw.trim().isEmpty()) {
+            String v = raw.trim();
+            try {
+                if (v.startsWith("http://") || v.startsWith("https://")) {
+                    host = new URL(v).getHost();
+                } else {
+                    host = new URL("https://" + v).getHost();
+                }
+            } catch (Throwable ignored) {
+                host = "";
+            }
+        }
+        host = host == null ? "" : host.toLowerCase(java.util.Locale.ROOT);
+        sWebvpnHost = host;
+        if (web != null) {
+            try {
+                web.getContext()
+                        .getSharedPreferences("nst_cfg", android.content.Context.MODE_PRIVATE)
+                        .edit().putString("webvpn_host", host).apply();
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    @JavascriptInterface
+    public String setWebvpnHost(String rawUrlOrHost) {
+        persistWebvpnHost(rawUrlOrHost);
+        return sWebvpnHost;
+    }
+
+    /** 对南阳师范学院域及用户配置的校外 WebVPN 域读取 WebView CookieManager 的真实 Cookie。 */
     private String webCookieFor(String url) {
         if (url == null || url.isEmpty()) return null;
         try {
             String host = new URL(url).getHost();
             if (host == null) return null;
             String low = host.toLowerCase(java.util.Locale.ROOT);
-            if (!low.equals("nynu.edu.cn") && !low.endsWith(".nynu.edu.cn")) return null;
+            loadWebvpnHostIfNeeded();
+            boolean allow = low.equals("nynu.edu.cn") || low.endsWith(".nynu.edu.cn")
+                    || (!sWebvpnHost.isEmpty() && low.equals(sWebvpnHost));
+            if (!allow) return null;
             return webCookiesOnMain(url);
         } catch (Throwable ignored) {
             return null;
@@ -1434,6 +1482,15 @@ public class NativeBridge {
         if (!(ctx instanceof Activity)) return "当前界面不支持";
         final Activity act = (Activity) ctx;
         final String t = title == null ? "" : title;
+        try {
+            String h = new URL(u).getHost();
+            if (h != null) {
+                String low = h.toLowerCase(java.util.Locale.ROOT);
+                if (!low.equals("nysyjw.nynu.edu.cn") && !low.equals("authserver.nynu.edu.cn")) {
+                    persistWebvpnHost(low);
+                }
+            }
+        } catch (Throwable ignored) { }
         try {
             act.runOnUiThread(new Runnable() {
                 @Override
