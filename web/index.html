@@ -1114,14 +1114,6 @@
            🔴 「学校应用」为什么不挪进校园服务页：那一页零余量
               （内容 594 / 可用 594），加九格要滑 400px。 -->
       <div class="cpchips">
-        <button type="button" class="cpchip" id="ntEnter">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 10.4v3.2a1.7 1.7 0 0 0 1.7 1.7h1.5l3.5 3.3V5.4L7.2 8.7H5.7A1.7 1.7 0 0 0 4 10.4z"/>
-            <path d="M15.2 9.4a4 4 0 0 1 0 5.2"/>
-            <path d="M17.8 6.9a7.6 7.6 0 0 1 0 10.2"/>
-          </svg>
-          <span>校园公告</span>
-        </button>
         <button type="button" class="cpchip" id="cpMoreToggle">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="3.6" y="3.6" width="7" height="7" rx="2.2"/>
@@ -1131,18 +1123,6 @@
           </svg>
           <span>校园服务</span>
         </button>
-        <button type="button" class="cpchip" id="schEnter">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="3.4" y="4.2" width="17.2" height="15.6" rx="3.4"/>
-            <path d="M8 9.2h8M8 12.6h5.4"/>
-          </svg>
-          <span>学校应用</span>
-        </button>
-        <!-- 洗衣房（2026-11-29）：笑联的洗衣机状态看板。
-             🔴 为什么排在这一行：它是**我们自己的界面**，但点进去也是
-                「离开功能页」，和上面三颗同一性质；而功能页主体（接水 + 积分）
-                已经没有余量再塞一张卡（见上面 0.55.x 那几段）。
-             数据全是笑联的接口（见 app.js 里 XL 那一段），要账号密码才能读。 -->
         <button type="button" class="cpchip" id="wsEnter">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="3.6" y="3.4" width="16.8" height="17.2" rx="3.6"/>
@@ -2432,12 +2412,7 @@
          理由（用户原话）：「把中心的公告栏改为 WIKI，专门用来放南师攻略」。
          公告本身没消失，并进了「功能」页 —— 它是低频内容，不该占一个
          常驻位置；而攻略对新生是天天要翻的。 -->
-    <button class="tab" data-tab="wiki">
-      <!-- 摊开的书（两页连成的 V 形 + 中间书脊），和 WIKI 页头部卡里那个
-           图标是同一个形状 —— 点进去看到的是同一件东西。 -->
-      <svg viewBox="0 0 24 24"><path d="M12 6.6C10.2 5.2 7.6 4.4 4.6 4.4H3.2v13.4h1.4c3 0 5.6.8 7.4 2.2 1.8-1.4 4.4-2.2 7.4-2.2h1.4V4.4h-1.4c-3 0-5.6.8-7.4 2.2z"/><path d="M12 6.6v13.4"/></svg>
-      <span>WIKI</span>
-    </button>
+    <!-- 南师通：已移除 WIKI 标签页 -->
     <!-- 「校历」和「空教室」原来各占一个 tab，底部挤到 6 个。
          2026-10-21 用户提出来「主流 App 底部最多 5 个」，于是把这两项收进课表页：
          校历点顶部周次、空教室点右上角的门图标。它们本来就是「同一时间维度的另一面」，

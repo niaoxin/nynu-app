@@ -1881,7 +1881,7 @@ html[data-mat="1"] .seg-btn:active {
 .g-slot {
   grid-column: 1;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  color: var(--sub); border-radius: var(--r-chip); line-height: 1.05; gap: 1px;
+  color: var(--sub); border-radius: var(--r-chip); line-height: 1.15; gap: 3px;
   position: relative;
 }
 /* 分隔线（2026-11-10）。用户：「左边的时间可读性不太好，每两个课时中间画上
@@ -1920,7 +1920,7 @@ html[data-mat="1"] .seg-btn:active {
   font-size: calc(10px*var(--fs-k,1)); font-weight: 600; color: var(--sub); opacity: .9; line-height: 1;
 }
 .g-slot i {
-  font-size: calc(10px*var(--fs-k,1)); font-style: normal; color: var(--text); opacity: .72;
+  font-size: calc(10.5px*var(--fs-k,1)); font-style: normal; color: var(--text); opacity: .78;
   letter-spacing: 0; font-variant-numeric: tabular-nums; line-height: 1.05;
 }
 
@@ -5931,7 +5931,7 @@ html[data-theme="dark"] .lvwarn { background: rgba(255, 159, 10, .16); color: #f
 .cpchips {
   /* 🔴 2026-11-29 起是**四颗**（多一颗「洗衣房」）。改成 4 列而不是换行：
      功能页最缺的就是高度，两行 58px 会直接把接水那张卡挤出屏幕。 */
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(2, 1fr);
   gap: 8px; margin: 0 2px var(--gap-card);
 }
 .cpchip {

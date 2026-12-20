@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.7';
-const APP_CODE = 8;
+const APP_VERSION = '0.1.8';
+const APP_CODE = 9;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -2702,7 +2702,7 @@ function weekendBlocks(week) {
 /* 底部 5 格（0.27.0 起）：课表 / 学习 / WIKI / 功能 / 我的。
    中间那格原来是「公告」，用户 2026-10-30 要求换成 WIKI —— 公告是低频内容，
    并进了「功能」页；攻略是新生天天翻的。 */
-const TABS = ['schedule', 'exams', 'wiki', 'campus', 'me'];
+const TABS = ['schedule', 'exams', 'campus', 'me'];
 const SUBPAGES = ['calendar', 'rooms', 'accounts', 'notice', 'stats', 'services',
                   'feedback', 'perm',
                   // 🔴 2026-11-19：新加的页**必须**登记在这里，否则 `pgOnly()`
@@ -3214,7 +3214,7 @@ const TRK = {
  */
 const PRIMED = new Set();
 const PRIME_MS = Object.create(null);                  // 每页耗时（判据/日志用）
-const PRIME_ORDER = ['campus', 'wiki', 'me', 'exams']; // 功能最先（用户点名要的）
+const PRIME_ORDER = ['campus', 'me', 'exams']; // 功能最先（用户点名要的）
 
 /** 画好一页（幂等）。true = 这一次真画了；false = 早画过 / 不认识 / 画失败。 */
 function primePage(name) {
@@ -3630,7 +3630,7 @@ function switchTab(name) {
   if (name !== 'wash') xlPollStop();
   // 场地预约：第一次进这一页才去读（别在启动时打人家的服务器）。
   // 跨过零点的话 hvEnter 自己会重拉，因为「今天」翻页了。
-  if (name === 'venue') return switchTab('campus');
+  if (name === 'venue' || name === 'wiki' || name === 'school' || name === 'notice') return switchTab('campus');
   // 🔴 子页可能套两层（学校应用 → 它的列表页 / 请假页），要一路上溯到 tab 为止。
   //    只取一层的话，`schlist`、`leave` 的父级是 `school`，而 `school` 本身
   //    不是 tab —— 底部一颗都不亮（v30 进列表页以后五个 tab 全灰，实拍抓到）。
@@ -5170,7 +5170,6 @@ function renderGutter(refDate) {
     html += '<div class="g-slot' + (bigEnd ? ' gb' : '') + '" data-p="' + p +
       '" style="grid-row:' + rowOf(p, breaks) + '">' +
       (tt[p][0] ? '<i>' + tt[p][0] + '</i>' : '') +
-      '<b>' + (p + 1) + '</b>' +
       (tt[p][1] ? '<i>' + tt[p][1] + '</i>' : '') + '</div>';
   }
   g.innerHTML = html;
@@ -20364,7 +20363,7 @@ async function cwPickRoom(next) {
 }
 
 // 学校应用（2026-11-19）：校园服务页那一行 → 单独一页（九格）。
-$('schEnter').addEventListener('click', () => { switchTab('school'); });
+if ($('schEnter')) $('schEnter').addEventListener('click', () => { switchTab('school'); });
 $('schBack').addEventListener('click', () => { switchTab('campus'); });
 // 列表页的返回：回「学校应用」那一屏，不是回功能页。
 $('schlBack').addEventListener('click', () => { switchTab('school'); });
@@ -21283,7 +21282,7 @@ async function openSch(app) {
 
 schRender();
 // 公告并进了功能页：一行入口，点进完整列表（列表页还在，只是不占 tab）。
-$('ntEnter').addEventListener('click', () => { switchTab('notice'); });
+if ($('ntEnter')) $('ntEnter').addEventListener('click', () => { switchTab('notice'); });
 // 没登慧生活时那颗按钮：账号在「我的 → 账号管理」，直接把人送过去并展开设备登录。
 $('wtGoLogin').addEventListener('click', () => {
   // 「重试」= 这一页没读到登录状态，重读一次就行，别把人拖去登录页
