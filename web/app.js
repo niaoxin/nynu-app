@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.6';
-const APP_CODE = 7;
+const APP_VERSION = '0.1.7';
+const APP_CODE = 8;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -324,7 +324,44 @@ if (GLASS_ON) document.documentElement.setAttribute('data-mat', '1');
 //    之前那套是按「常见作息」猜的，整体偏了：第 2→3 节、第 6→7 节之间是
 //    20 分钟大课间（09:40→10:00、16:10→16:30），不是 10 分钟；
 //    第 3 节是 10:00 而不是 09:55。别凭印象改，要改先对一遍课表。
-const DEFAULT_TIMES = [
+// 南阳师范学院两套作息时间：
+// - 冬季作息（10月1日 ~ 次年4月30日）：下午 14:20-15:50 / 16:10-17:40，晚上 19:00-20:30
+// - 夏季作息（5月1日 ~ 9月30日）：下午 15:00-16:30 / 16:45-18:15，晚上 19:30-21:00
+// 上午两套相同；每大节 90 分钟拆为两小节（各 45 分钟）。
+const NYNU_WINTER_TIMES = [
+  ['08:00', '08:45'], ['08:55', '09:40'],
+  ['10:00', '10:45'], ['10:55', '11:40'],
+  ['14:20', '15:05'], ['15:05', '15:50'],
+  ['16:10', '16:55'], ['16:55', '17:40'],
+  ['19:00', '19:45'], ['19:45', '20:30'],
+];
+
+const NYNU_SUMMER_TIMES = [
+  ['08:00', '08:45'], ['08:55', '09:40'],
+  ['10:00', '10:45'], ['10:55', '11:40'],
+  ['15:00', '15:45'], ['15:45', '16:30'],
+  ['16:45', '17:30'], ['17:30', '18:15'],
+  ['19:30', '20:15'], ['20:15', '21:00'],
+];
+
+function isSummerDate(d) {
+  const dt = (d instanceof Date && !isNaN(d.getTime())) ? d : new Date();
+  const m = dt.getMonth() + 1;
+  return m >= 5 && m <= 9;
+}
+
+function nynuTimesFor(d) {
+  return isSummerDate(d) ? NYNU_SUMMER_TIMES : NYNU_WINTER_TIMES;
+}
+
+function nynuSeasonLabel(d) {
+  return isSummerDate(d) ? '夏季' : '冬季';
+}
+
+const DEFAULT_TIMES = nynuTimesFor(new Date());
+
+// 原郑航默认作息（升级后若用户未手动改过，自动切回南师冬夏自动作息）
+const LEGACY_ZUA_TIMES = [
   ['08:00', '08:45'], ['08:55', '09:40'],
   ['10:00', '10:45'], ['10:55', '11:40'],
   ['14:30', '15:15'], ['15:25', '16:10'],
@@ -578,6 +615,9 @@ Custom.applyUI(CFG.ui);
 // （只要有一条不一样就尊重用户的选择，不覆盖）
 if (CFG.times && CFG.times.length === LEGACY_TIMES.length &&
     CFG.times.every((r, i) => r && r[0] === LEGACY_TIMES[i][0] && r[1] === LEGACY_TIMES[i][1])) {
+  CFG.times = null;
+}
+if (Array.isArray(CFG.times) && JSON.stringify(CFG.times) === JSON.stringify(LEGACY_ZUA_TIMES)) {
   CFG.times = null;
 }
 
@@ -1617,9 +1657,11 @@ function currentWeek() {
   return Math.min(Math.max(w, 1), Math.max(totalWeeks(), 1));
 }
 
-function times() {
+function times(date) {
   const n = (DATA && curTT().unitCount) || 10;
-  const t = (CFG.times && CFG.times.length) ? CFG.times : DEFAULT_TIMES;
+  const t = (CFG.times && CFG.times.length && CFG.timesCustom)
+    ? CFG.times
+    : nynuTimesFor(date);
   const out = [];
   for (let i = 0; i < n; i++) out.push(t[i] || ['', '']);
   return out;
@@ -4948,11 +4990,13 @@ function renderWeek() {
   //    再挤下去副标题会变成「大一上 · 9.01 – …」，日期被省略号吃掉。
   //    所以：按钮只写「现在」两字（CSS `.is-back` 再收窄内边距），
   //    副标题的日期连接符也从 ` – ` 收成 `–`（省两个字符宽度）。
+  const refDate = (ttIsNow() && week === currentWeek()) ? new Date() : ws;
+  const seasonTag = (CFG.timesCustom && CFG.times && CFG.times.length) ? '' : ' · ' + nynuSeasonLabel(refDate);
   $('wkRange').innerHTML = TT
     ? '<b class="wk-term">' + esc(termShort(TT.semester)) + '</b> · ' +
-      mdDot(ws) + '–' + mdDot(we)
+      mdDot(ws) + '–' + mdDot(we) + seasonTag
     : mdDot(ws) + ' – ' + mdDot(we) +
-      '<i class="wk-cnt"> · ' + weekCourseCount(occupancy(week)) + ' 门课</i>';
+      '<i class="wk-cnt">' + seasonTag + ' · ' + weekCourseCount(occupancy(week)) + ' 门课</i>';
   // 已经在「本周」时把「今天」按钮标成浅蓝：按下去没变化，
   // 不标的话用户会以为按钮坏了。
   // 历史学期下这个按钮变成「回到现在」—— 否则它点了会跳到「历史学期的今天」，
@@ -4961,7 +5005,7 @@ function renderWeek() {
   $('wkToday').classList.toggle('is-back', !ttIsNow());
   $('wkToday').textContent = ttIsNow() ? '今天' : '现在';
 
-  renderGutter();
+  renderGutter(refDate);
   const track = $('wkTrack');
   track.innerHTML = '';
   // 越界那一页画成空表：拖到头时橡皮筋只露一点点边，
@@ -5098,9 +5142,9 @@ function gridRowsCss(units, breaks, breakH) {
 const DAY_BREAK_H = 6;         // 缝的高度（px）
 
 /** 左边固定的「节次 / 起止时间」栏。它不跟着翻页走，所以只画一次。 */
-function renderGutter() {
+function renderGutter(refDate) {
   const units = (curTT().unitCount || 10);
-  const tt = times();
+  const tt = times(refDate);
   const g = $('wkGutter');
   const breaks = dayBreaks(tt, units);
   g.style.setProperty('--units', units);
@@ -5569,7 +5613,8 @@ function buildWeekGrid(week) {
   // 跳过空的周末列之后，最后一列的 d 可能是 4（周五）也可能是 6（周日），
   // 拿列号当星期用会把课画到错误的列上。
   const units = (curTT().unitCount || 10);
-  const tt = times();
+  const refDate = (ttIsNow() && week === currentWeek()) ? new Date() : ws;
+  const tt = times(refDate);
   const cols = visibleDays(occ, units, week, ws, tt);
   const days = cols.length;
   const nowMin = nowMinute();
@@ -5971,7 +6016,7 @@ function buildDayPage(date) {
   const dayIdx = (date.getDay() + 6) % 7;
   const occ = week >= 1 ? occupancy(week) : {};
   const units = (curTT().unitCount || 10);
-  const tt = times();
+  const tt = times(date);
 
   const list = [];
   for (let p = 0; p < units; p++) {
@@ -12608,12 +12653,13 @@ function openTimeEdit() {
 
   $('timeReset').addEventListener('click', () => {
     CFG.times = null;
+    delete CFG.timesCustom;
     store.set(KEY.settings, CFG);
     $('sheetMask').hidden = true;
     renderSchedule(); renderMe();
     // 作息变了，提醒时间也要跟着变 —— 不重推的话，明天的提醒还是按旧作息算的。
     remindPush(true);
-    toast('已恢复默认时间');
+    toast('已恢复自动冬夏作息（当前' + nynuSeasonLabel(new Date()) + '）');
   });
   $('timeSave').addEventListener('click', () => {
     const out = [];
@@ -12623,6 +12669,7 @@ function openTimeEdit() {
       out[i][k] = inp.value;
     });
     CFG.times = out;
+    CFG.timesCustom = true;
     store.set(KEY.settings, CFG);
     $('sheetMask').hidden = true;
     renderSchedule(); renderMe();
