@@ -105,7 +105,6 @@
       '/api/v1/payment/arguments': 1,
     };
     if (exact[route]) return true;
-    if (/^\/api\/v1\/devices\/[A-Za-z0-9_-]{1,80}$/.test(route)) return true;
     if (/^\/api\/v1\/orders\/[A-Za-z0-9]{1,80}\/(detail|cancel)$/.test(route)) return true;
     if (/^\/api\/v1\/app\/orders\/[A-Za-z0-9]{1,80}\/(detail|control\/start)$/.test(route)) return true;
     return false;
@@ -157,7 +156,7 @@
     var ver = 'Android';
     var m = String(navigator.userAgent || '').match(/Android\s+([0-9.]+)/i);
     if (m) ver = 'Android ' + m[1];
-    return 'NanShiTong/0.1.21 (' + ver + ')';
+    return 'NanShiTong/0.1.22 (' + ver + ')';
   }
   function loginHeaders(clientId) {
     return {
@@ -455,86 +454,17 @@
     }
     var oid = scan.orderId ? String(scan.orderId) : '';
     if (oid === '0' || oid === 'null') oid = '';
-    // 当机器洗衣中且前面接口未给剩余时间时，补查 GET /api/v1/devices/{deviceId}（只读）
-    var devDetail = null;
-    if (Number(scan.status) === 1 && !extractRemainSeconds(scan, info)) {
-      try {
-        var devRoot = await apiReq('/api/v1/devices/' + encodeURIComponent(id), 'GET', null, h);
-        if (devRoot && devRoot.data && typeof devRoot.data === 'object') devDetail = devRoot.data;
-      } catch (e) {}
-    }
-
-    // 递归提取服务端返回的真实剩余时间（深入 devDetail.device 等嵌套对象）
-    function extractRemainSeconds(a, b, c) {
-      var secRe = /^(remain|remaining|left|surplus|residue|overplus|workRemain).*time$|^timeLeft$|^countdown$|^countDown$/i;
-      var endRe = /^(end|expectEnd|estimateEnd|estimatedEnd|finish|stop|predictEnd|planEnd|orderEnd|expectFinish).*time$/i;
-      var txtKeys = { reason: 1, listMsg: 1, warningMsg: 1, statusDesc: 1, statusText: 1, msg: 1, tip: 1, warmTip: 1 };
-      var seen = [];
-      function walk(obj, depth) {
-        if (!obj || typeof obj !== 'object' || depth > 4) return null;
-        if (seen.indexOf(obj) >= 0) return null;
-        seen.push(obj);
-        if (Array.isArray(obj)) {
-          for (var ai = 0; ai < Math.min(obj.length, 6); ai++) {
-            var ar = walk(obj[ai], depth + 1);
-            if (ar !== null) return ar;
-          }
-          return null;
-        }
-        var keys = Object.keys(obj);
-        for (var i = 0; i < keys.length; i++) {
-          var k = keys[i];
-          if (k === 'deviceWashModel' || k === 'store' || k === 'skuConfig') continue;
-          var v = obj[k];
-          if (v === null || v === undefined || v === '') continue;
-          if (typeof v === 'object') {
-            var nested = walk(v, depth + 1);
-            if (nested !== null) return nested;
-            continue;
-          }
-          if (secRe.test(k) && isFinite(Number(v)) && Number(v) > 0) {
-            var n = Number(v);
-            // 若字段名为分钟则换算，默认按秒
-            return /min/i.test(k) ? Math.floor(n * 60) : Math.floor(n);
-          }
-          if (endRe.test(k)) {
-            var et = typeof v === 'number'
-              ? (v > 1e12 ? v : (v > 1e9 ? v * 1000 : NaN))
-              : Date.parse(String(v).replace(/-/g, '/'));
-            if (isFinite(et) && et > Date.now()) return Math.floor((et - Date.now()) / 1000);
-          }
-          if (txtKeys[k] && typeof v === 'string') {
-            var hm = v.match(/(?:剩余|还剩)[^0-9]{0,6}(\d{1,2})\s*(?:小时|时)\s*(\d{1,2})\s*分/);
-            if (hm) return Number(hm[1]) * 3600 + Number(hm[2]) * 60;
-            var mm = v.match(/(?:剩余|还剩|大约|预计)[^0-9]{0,6}(\d{1,3})\s*分/);
-            if (mm) return Number(mm[1]) * 60;
-          }
-        }
-        return null;
-      }
-      var r = walk(c, 0);
-      if (r !== null) return r;
-      r = walk(a, 0);
-      if (r !== null) return r;
-      return walk(b, 0);
-    }
-    var remSec = extractRemainSeconds(scan, info, devDetail);
-    var safeKeys = [];
-    if (Number(scan.status) === 1 && remSec === null) {
-      try {
-        var filterKey = function (x) { return !/token|phone|mobile|user|openid|orderid|qr|secret|mac/i.test(x); };
-        var ddObj = devDetail && devDetail.device && typeof devDetail.device === 'object' ? devDetail.device : null;
-        var ddKeys = ddObj ? Object.keys(ddObj).filter(filterKey).map(function (x) {
-          var val = ddObj[x];
-          var show = (val === null || val === undefined || val === '' || typeof val === 'object') ? '' : '=' + String(val).slice(0, 18);
-          return 'dd:' + x + show;
-        }) : [];
-        var hints = [];
-        if (devDetail && devDetail.listMsg) hints.push('d:listMsg=' + String(devDetail.listMsg).slice(0, 24));
-        if (devDetail && devDetail.warningMsg) hints.push('d:warningMsg=' + String(devDetail.warningMsg).slice(0, 24));
-        if (info.warmTip) hints.push('i:warmTip=' + String(info.warmTip).slice(0, 24));
-        safeKeys = hints.concat(ddKeys.slice(0, 26));
-      } catch (e) {}
+    // 读取真实剩余秒数（仅当服务端返回时才显示倒计时，不编造时间）
+    var remSec = null;
+    var rawRem = scan.remainTime != null ? scan.remainTime
+      : (scan.remainingTime != null ? scan.remainingTime
+      : (scan.leftTime != null ? scan.leftTime
+      : (info.remainTime != null ? info.remainTime : null)));
+    if (rawRem !== null && rawRem !== '' && isFinite(Number(rawRem)) && Number(rawRem) >= 0) {
+      remSec = Math.floor(Number(rawRem));
+    } else if (scan.endTime || scan.expectEndTime || info.endTime) {
+      var et = Date.parse(String(scan.endTime || scan.expectEndTime || info.endTime).replace(/-/g, '/'));
+      if (isFinite(et) && et > Date.now()) remSec = Math.floor((et - Date.now()) / 1000);
     }
     var snap = {
       id: id,
@@ -549,7 +479,6 @@
       createEnabled: !!scan.createOrderEnabled,
       activeOrderId: oid,
       remainSeconds: remSec,
-      timeDiag: safeKeys.join(', '),
       programs: programs,
       fetchedAt: Date.now(),
     };
@@ -1061,9 +990,6 @@
             }).join('') + '</div>' +
             (snap.moduleType === 7
               ? '<label class="uj-imm"><input type="checkbox" class="uj-imm-chk"' + (S.immMode ? ' checked' : '') + '><span>付款后立刻启动（仅限联网机型试用）</span></label>'
-              : '') +
-            (isRunning && rem === null && snap.timeDiag
-              ? '<p class="tip note">服务端当前未返回剩余时间（字段：' + esc(snap.timeDiag) + '）</p>'
               : '') +
             '<div class="uj-btns">' +
               '<button type="button" class="btn primary uj-book" data-did="' + esc(d.id) + '"' + (snap.available ? '' : ' disabled') + '>' +
