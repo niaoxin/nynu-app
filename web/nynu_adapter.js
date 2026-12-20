@@ -35,8 +35,8 @@
     jwGradesPage: 'http://nysyjw.nynu.edu.cn/nysfjw/student/xscj.chjfb.jsp',
     jwCasLogin: 'https://authserver.nynu.edu.cn/authserver/login?service=http%3A%2F%2Fnysyjw.nynu.edu.cn%2Fnysfjw%2Fcaslogin%3Floflag%3D12',
     authBase: 'https://authserver.nynu.edu.cn/authserver',
-    // 校外 WebVPN（默认关闭以保持校内直连；开启后登录 WebVPN 并进入教务系统即可自动识别代理前缀）
-    webvpnBase: 'https://webvpn.nynu.edu.cn',
+    // 南阳师范学院校外 WrdVPN（用户实测确认：https://vpn.nynu.edu.cn，IV/Key = wrdvpnisthebest!）
+    webvpnBase: 'https://vpn.nynu.edu.cn',
     useWebvpn: false
   };
 
@@ -58,6 +58,10 @@
 
   // ------------------------------------------------------------------ 配置与元数据
 
+  // 已用用户实测链接反解校验：authserver.nynu.edu.cn 与 nysyjw.nynu.edu.cn 均为标准 WrdVPN AES-128-CFB（wrdvpnisthebest!）
+  var DEFAULT_WEBVPN_LOGIN = 'https://vpn.nynu.edu.cn/login?cas_login=true';
+  var DEFAULT_WEBVPN_JW_BASE = 'https://vpn.nynu.edu.cn/http/77726476706e69737468656265737421feee52852d27265e67069ce29d51367b58d2/nysfjw';
+
   function loadConfig() {
     var out = {};
     var k;
@@ -72,7 +76,12 @@
         var saved = JSON.parse(raw);
         if (saved && typeof saved === 'object') {
           if (typeof saved.webvpnBase === 'string') {
-            out.webvpnBase = saved.webvpnBase.trim().replace(/\/+$/, '');
+            var wb = saved.webvpnBase.trim().replace(/\/+$/, '');
+            // 自动迁移 0.1.23 的旧占位地址 webvpn.nynu.edu.cn -> 实测地址 vpn.nynu.edu.cn
+            if (/^https?:\/\/webvpn\.nynu\.edu\.cn$/i.test(wb)) {
+              wb = DEFAULT_CONFIG.webvpnBase;
+            }
+            out.webvpnBase = wb || DEFAULT_CONFIG.webvpnBase;
           }
           if (typeof saved.useWebvpn === 'boolean') {
             out.useWebvpn = saved.useWebvpn;
@@ -174,7 +183,12 @@
 
   function activeJwLogin(cfg) {
     cfg = cfg || loadConfig();
-    if (cfg.useWebvpn && cfg.webvpnBase) return cfg.webvpnBase;
+    if (cfg.useWebvpn && cfg.webvpnBase) {
+      if (/^https?:\/\/vpn\.nynu\.edu\.cn$/i.test(cfg.webvpnBase)) {
+        return DEFAULT_WEBVPN_LOGIN;
+      }
+      return cfg.webvpnBase;
+    }
     return cfg.jwCasLogin;
   }
 
@@ -183,6 +197,9 @@
     meta = meta || loadMeta();
     if (cfg.useWebvpn) {
       var vpnBase = String(meta.webvpnJwBase || '').trim().replace(/\/+$/, '');
+      if (!vpnBase && /^https?:\/\/vpn\.nynu\.edu\.cn$/i.test(cfg.webvpnBase)) {
+        vpnBase = DEFAULT_WEBVPN_JW_BASE;
+      }
       if (!vpnBase || !isValidJwBase(vpnBase)) {
         return { viaWebvpn: true, ready: false, jwBase: '', jwHome: '', jwTimetableMenu: '', jwTimetableGrid: '' };
       }
@@ -605,7 +622,7 @@
     var url = String(r.url || '');
     var body = String(r.body || '');
     if (r.status === 401 || r.status === 403) return true;
-    if (/authserver\.nynu\.edu\.cn|caslogin|login\.jsp|login\.action|\/users\/sign_in|wrdvpn\/login|lyuapserver/i.test(url)) return true;
+    if (/authserver\.nynu\.edu\.cn|caslogin|login\.jsp|login\.action|\/users\/sign_in|wrdvpn\/login|lyuapserver|vpn\.nynu\.edu\.cn\/login|cas_login=true/i.test(url)) return true;
     // 页面本身已有课表表单 / 表格 / 隐藏学号参数，绝不是未登录页！
     if (/id=["']?mytable["']?|id=["']?ActionForm["']?|name=["']?menucode_current["']?|G_USER_CODE\s*=/i.test(body)) {
       return false;

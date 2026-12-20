@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.23';
-const APP_CODE = 24;
+const APP_VERSION = '0.1.24';
+const APP_CODE = 25;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -16793,8 +16793,8 @@ function openWebvpnSheet() {
     '</label>' +
     '<div style="margin-top:12px;">' +
       '<div style="font-size:12px;color:var(--sub,#5a6b85);margin-bottom:6px;">WebVPN 地址（默认南阳师范学院 WebVPN）</div>' +
-      '<input type="url" id="nstVpnUrl" value="' + esc(ws.webvpnBase || 'https://webvpn.nynu.edu.cn') + '" ' +
-        'placeholder="https://webvpn.nynu.edu.cn" ' +
+      '<input type="url" id="nstVpnUrl" value="' + esc(ws.webvpnBase || 'https://vpn.nynu.edu.cn') + '" ' +
+        'placeholder="https://vpn.nynu.edu.cn" ' +
         'style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:12px;border:1px solid var(--line,rgba(14,21,34,.14));background:var(--row-bg,#f0f5fd);color:var(--text,#0e1522);font-size:14px;" />' +
     '</div>' +
     '<div id="nstVpnTip" style="margin-top:10px;font-size:12px;line-height:1.5;color:var(--sub,#5a6b85);word-break:break-all;">' + esc(statusText) + '</div>' +

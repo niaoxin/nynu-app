@@ -169,6 +169,10 @@ public class WebActivity extends Activity {
      *  做成字段而不是 onCreate 的局部变量：`onPageFinished` 那个匿名类要读它，
      *  而局部变量在后面被赋值过就**不是 effectively final**，编译直接不过。 */
     private boolean goalEams = false;
+    /** WebVPN 登录后只自动跳一次青果教务入口，避免重定向环。 */
+    private boolean vpnAutoJumped = false;
+    private static final String NYNU_VPN_JW_CAS =
+            "https://vpn.nynu.edu.cn/http/77726476706e69737468656265737421feee52852d27265e67069ce29d51367b58d2/nysfjw/caslogin?loflag=12";
 
     /**
      * 「整页装进屏幕」的那段脚本（2026-10-28，用户截图：「打开时的比例很奇怪」）。
@@ -1149,6 +1153,24 @@ public class WebActivity extends Activity {
                 // 关窗口、把「成了」回给主界面（见 EXTRA_GOAL / onActivityResult）。
                 // 放在 persistBack 之后：会话得先搬进 java.net 罐子，主界面接着
                 // 同步时用的是那个罐子，搬晚一步就是「刚登上又说没登录」。
+                if (goalEams && !vpnAutoJumped && isNynuVpnPortalHome(u)) {
+                    vpnAutoJumped = true;
+                    try {
+                        Toast.makeText(WebActivity.this, "WebVPN 登录成功，正在自动进入教务系统…",
+                                Toast.LENGTH_SHORT).show();
+                    } catch (Throwable ignored) { }
+                    if (web != null) {
+                        web.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    if (web != null) web.loadUrl(NYNU_VPN_JW_CAS);
+                                } catch (Throwable ignored) { }
+                            }
+                        }, 300);
+                    }
+                    return;
+                }
                 if (goalEams && isEamsHome(u)) {
                     String jwBase = extractJwBase(u);
                     // 确保 authserver（CASTGC）与当前教务基址（直连或 WebVPN 代理前缀）Cookie 均搬进 java.net 罐子
@@ -3396,6 +3418,24 @@ public class WebActivity extends Activity {
         return clean.substring(0, idx + "/nysfjw".length());
     }
 
+    /** 已登录到南阳师范学院 WrdVPN 门户首页（非登录页、非 /authserver/、非 /nysfjw/）。 */
+    private static boolean isNynuVpnPortalHome(String u) {
+        if (u == null || u.isEmpty()) return false;
+        String low = u.toLowerCase(java.util.Locale.ROOT);
+        if (!"vpn.nynu.edu.cn".equals(hostOfUrl(u))) return false;
+        if (low.contains("/login") || low.contains("cas_login=") || low.contains("ticket=")
+                || low.contains("/authserver/") || low.contains("/nysfjw/")
+                || low.contains("/http/") || low.contains("/https/")) {
+            return false;
+        }
+        try {
+            String path = Uri.parse(u).getPath();
+            return path == null || path.isEmpty() || "/".equals(path) || path.startsWith("/portal");
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private boolean isEamsHome(String u) {
         if (u == null || u.isEmpty()) return false;
         String s = u.toLowerCase(java.util.Locale.ROOT);
@@ -3403,7 +3443,8 @@ public class WebActivity extends Activity {
         // 排除仍在 WebVPN / CAS 登录回调中间态的地址
         if (s.indexOf("caslogin") >= 0 || s.indexOf("login.action") >= 0
                 || s.indexOf("login.jsp") >= 0 || s.indexOf("ticket=") >= 0
-                || s.indexOf("/users/sign_in") >= 0 || s.indexOf("wrdvpn/login") >= 0) {
+                || s.indexOf("/users/sign_in") >= 0 || s.indexOf("wrdvpn/login") >= 0
+                || s.indexOf("vpn.nynu.edu.cn/login") >= 0 || s.indexOf("cas_login=true") >= 0) {
             return false;
         }
         String host = hostOfUrl(u);
