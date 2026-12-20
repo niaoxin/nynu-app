@@ -586,205 +586,21 @@
   <section class="page" id="page-campus" hidden>
     <header class="pagehead">
       <h1>功能</h1>
-      <!-- 慧生活账号（0.54.0 v35，多账号）。
-           🔴 为什么摆在这一行的头上、而不是在饮水卡里另起一行：
-              这一页在真机 360×712 上只剩 5px 余量（check_one_screen_real
-              量出来的「功能 内容 589 / 可用 594」）。加一整行 44px 就要
-              滑一下才看得全，而这一行本身只是「现在用的是谁 + 点开换」。
-              页头是**固定**的那一行，塞进一颗胶囊一分高度都不占，
-              而且滚到哪儿都看得见、点得到。
-           ⚠️ 别改成「尾号」两个字了事：这一段在慧生活那边叫「账号」，
-              用户要认的是自己手机号的后四位。 -->
-      <button class="acctchip" id="wtAcctBar" hidden>
-        <span class="acctchip-in">
-          <span class="acctchip-k">慧生活</span>
-          <b id="wtAcctName">—</b>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        </span>
-      </button>
-      <button class="ghost-btn" id="cpRefresh" aria-label="刷新">
-        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
-      </button>
     </header>
 
     <div class="scroll">
-      <!-- ===== 并排两张小卡：饮水 / 宿舍电费（2026-11-16 换人）=====
-           这两张是**入口卡**：一眼看到两个钱包各剩多少，点哪张进哪边的明细。
-
-           🔴 2026-11-16 用户原话：「把功能页面顶部那个校园卡余额默认隐藏，
-              太没用了，在南师通登录完美校园会和官方 APP 抢登录，把那个位置换成宿舍电费」。
-              完美校园是**单会话**：我们一登录查余额，手机上官方 App 就被顶下去。
-              校园卡那张因此挪去「我的 → 账号管理 → 完美校园」（点「查看」进弹层），
-              而且**不再一进页面就去查**。
-
-           🔴 为什么不做成一张卡里左右分栏：两个钱包是**两个不同的服务**
-              （慧生活798 的饮水钱包 / 财务处的房间电费），余额也各记各的。
-              并成一张，用户会以为能互相转。
-           🔴 网页版没有完美校园能力时，两张照样画，写「要在手机上登录」——
-              不藏起来。藏了的话 App 和网页的页面高度对不上，
-              `check_one_screen` 量到的高度就不是真机的了（同一页的账号行也是这样处理的）。 -->
-      <!-- 顶栏余额卡片：空调电量已移至下方大按键（微信小程序），此处饮水余额占满整行 -->
-      <div class="pair2 pair2-single" id="cpPair">
-        <button type="button" class="minicard" id="mcWater">
-          <span class="mc-k">饮水余额</span>
-          <span class="mc-v" id="mcWaterV">—</span>
-          <span class="mc-s" id="mcWaterS">点击下方「饮水机」接水与查账</span>
-        </button>
-        <button type="button" class="minicard" id="mcElec" hidden style="display:none !important">
-          <span class="mc-k">空调电量</span>
-          <span class="mc-v" id="mcElecV">—</span>
-          <span class="mc-s" id="mcElecS">微信小程序</span>
-        </button>
-        <button type="button" class="mc-rc" id="wtRcOpen" aria-expanded="false" hidden><span>充值</span></button>
-      </div>
-
-      <!-- 南师通：三个一级大按键（饮水机 / 取快递 / U净洗衣，已移除空调电量） -->
+      <!-- 南师通：极简三个统一一级入口（点击均进入独立二级页面） -->
       <div class="nst-biglist" id="nstBigList">
-        <button type="button" class="nst-bigbtn" id="nstWaterBtn" aria-expanded="false">
+        <button type="button" class="nst-bigbtn" id="nstWaterBtn">
           <span class="nst-bigico nst-ico-water" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M12 2.8S5.5 10.2 5.5 14.8a6.5 6.5 0 0 0 13 0C18.5 10.2 12 2.8 12 2.8z"/></svg>
           </span>
           <span class="nst-bigtxt">
             <b>饮水机</b>
-            <i>消费记录 · 我的饮水机</i>
+            <i id="nstWaterBrief">接水 · 今日统计 · 消费记录</i>
           </span>
-          <svg class="rowico cpchev" id="nstWaterChev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+          <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
         </button>
-
-        <!-- 一级「饮水机」展开后的二级面板（含「消费记录」和「我的饮水机」两个二级开关） -->
-        <div class="nst-subpanel" id="nstWaterSub" hidden>
-          <div class="card wtpad nst-needwrap" id="wtNeedLogin" hidden>
-            <h2 id="wtNeedTitle">还没登录慧生活</h2>
-            <p class="sub" id="wtNeedSub">接水、查看余额和消费记录都要先登录。</p>
-            <button class="btn primary block" id="wtGoLogin">去登录</button>
-          </div>
-
-          <div id="waterOn" hidden>
-            <p class="tip note wtoff" id="wtOffNote" hidden></p>
-
-            <div class="card warncard" id="wtExpired" hidden>
-              <h2 id="wtExpiredTitle">登录过期了</h2>
-              <p class="sub" id="wtExpiredSub">隔一段时间会失效，重登一次就行。</p>
-              <button class="btn primary block" id="wtRelogin">重新登录</button>
-            </div>
-
-            <div class="card">
-              <p class="tip note" id="wtBalTip" hidden></p>
-              <div class="wtstrip" id="wtLast" hidden>
-                <span class="wtstrip-t">
-                  <b>刚才那次</b>
-                  <span id="wtLastWhen"></span>
-                </span>
-                <span class="wtlast-v" id="wtLastV">—</span>
-                <p class="tip note" id="wtLastTip" hidden></p>
-              </div>
-
-              <!-- 二级开关 1：消费记录 -->
-              <div class="wtrow2">
-                <button class="row tap" id="wtBillOpen" aria-expanded="false">
-                  <span class="k">消费记录</span>
-                  <span class="rowend">
-                    <span class="v muted" id="wtBillBrief">—</span>
-                    <svg class="rowico cpchev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
-                  </span>
-                </button>
-              </div>
-              <div id="wtBillBox" hidden>
-                <div class="wtboxin">
-                  <div class="wtbstats" id="wtBillStats" hidden>
-                    <div class="wtbs">
-                      <span class="wtbs-k">今日喝水</span>
-                      <b class="wtbs-v" id="wtStatVol">—</b>
-                    </div>
-                    <div class="wtbs">
-                      <span class="wtbs-k">今日花费</span>
-                      <b class="wtbs-v" id="wtStatDay">—</b>
-                    </div>
-                    <div class="wtbs">
-                      <span class="wtbs-k">当月花费</span>
-                      <b class="wtbs-v" id="wtStatMonth">—</b>
-                    </div>
-                  </div>
-                  <p class="tip note wtbs-note" id="wtBillStatNote" hidden></p>
-                  <div id="wtBills"></div>
-                  <p class="tip note" id="wtBillTip" hidden></p>
-                  <button class="btn block" id="wtBillMore" hidden>加载更多</button>
-                </div>
-              </div>
-
-              <div id="wtRcBox" hidden>
-                <div class="wtboxin">
-                  <div class="wtchips" id="wtRcList"></div>
-                  <p class="tip note" id="wtRcSum">选一档</p>
-                  <div class="wtExBtns">
-                    <button class="btn" id="wtRcCheck" hidden>查这张单</button>
-                    <button class="btn primary" id="wtRcGo" disabled>去支付宝付款</button>
-                  </div>
-                  <p class="tip note" id="wtRcMsg" hidden></p>
-                </div>
-              </div>
-            </div>
-
-            <!-- 二级开关 2：我的饮水机（已移除 NFC 碰一碰按钮） -->
-            <div class="card">
-              <button class="row tap" id="nstDevOpen" aria-expanded="false">
-                <span class="k">我的饮水机</span>
-                <span class="rowend">
-                  <span class="v muted" id="wtDevN"></span>
-                  <svg class="rowico cpchev" id="nstDevChev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
-                </span>
-              </button>
-              <div id="nstDevBox" hidden>
-                <div class="wtpad nst-devin">
-                  <div class="todohd nst-devtools">
-                    <span class="wtadd-hd">
-                      <span class="wtadd-lb">添加</span>
-                      <button class="wt-ico" id="wtDevType" aria-label="手动输入编号添加">
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                          <rect x="2.6" y="5.4" width="18.8" height="13.2" rx="3.2"/>
-                          <g fill="currentColor" stroke="none">
-                            <circle cx="7.4" cy="9.5" r="1"/>
-                            <circle cx="12" cy="9.5" r="1"/>
-                            <circle cx="16.6" cy="9.5" r="1"/>
-                            <circle cx="7.4" cy="12.7" r="1"/>
-                            <circle cx="12" cy="12.7" r="1"/>
-                            <circle cx="16.6" cy="12.7" r="1"/>
-                          </g>
-                          <path d="M8.6 15.8h6.8"/>
-                        </svg>
-                      </button>
-                      <button class="wt-ico" id="wtDevAdd" aria-label="扫码添加饮水机">
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="M4 8.6V6.4A2.4 2.4 0 0 1 6.4 4h2.2"/>
-                          <path d="M15.4 4h2.2A2.4 2.4 0 0 1 20 6.4v2.2"/>
-                          <path d="M20 15.4v2.2a2.4 2.4 0 0 1-2.4 2.4h-2.2"/>
-                          <path d="M8.6 20H6.4A2.4 2.4 0 0 1 4 17.6v-2.2"/>
-                          <path d="M4.2 12h15.6"/>
-                        </svg>
-                      </button>
-                    </span>
-                  </div>
-                  <div id="wtDevs"></div>
-                  <p class="tip note" id="wtDevTip" hidden></p>
-                  <button class="row tap" id="wtDevShow" hidden>
-                    <span class="k">已隐藏的饮水机</span>
-                    <span class="rowend">
-                      <span class="v muted" id="wtDevHideN">—</span>
-                      <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
-                    </span>
-                  </button>
-                  <button class="wtout" id="wtOpenApp">
-                    <span class="wtout-t" id="wtRisk">接水会真的出水扣钱；充值、绑一卡通去慧生活798 里做。</span>
-                    <span class="rowend">
-                      <span class="v muted" id="wtPhoneShown">—</span>
-                      <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
-                    </span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
 
         <button type="button" class="nst-bigbtn" id="pcEnter">
           <span class="nst-bigico nst-ico-parcel" aria-hidden="true">
@@ -1182,6 +998,170 @@
 
        为什么单独一页而不是一张卡：这一屏是「楼栋 × 楼层 × 每台机器」三层，
        一屏放不下也不该挤进功能页。 -->
+  <!-- ================= 饮水机（独立二级页）================= -->
+  <section class="page" id="page-water" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="wtBack" aria-label="返回功能">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>饮水机</h1>
+      <button class="acctchip" id="wtAcctBar" hidden>
+        <span class="acctchip-in">
+          <span class="acctchip-k">慧生活</span>
+          <b id="wtAcctName">—</b>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </span>
+      </button>
+      <button class="ghost-btn" id="cpRefresh" aria-label="刷新">
+        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+      </button>
+    </header>
+
+    <div class="scroll">
+      <!-- 1. 饮水余额（与饮水机合并在同一独立页面） -->
+      <div class="pair2 pair2-single" id="cpPair">
+        <button type="button" class="minicard" id="mcWater">
+          <span class="mc-k">饮水余额</span>
+          <span class="mc-v" id="mcWaterV">—</span>
+          <span class="mc-s" id="mcWaterS">点击查看明细</span>
+        </button>
+        <button type="button" class="minicard" id="mcElec" hidden style="display:none !important">
+          <span class="mc-k">空调电量</span>
+          <span class="mc-v" id="mcElecV">—</span>
+          <span class="mc-s" id="mcElecS"></span>
+        </button>
+        <button type="button" class="mc-rc" id="wtRcOpen" aria-expanded="false" hidden><span>充值</span></button>
+      </div>
+
+      <div id="wtRcBox" class="card wt-rc-card" hidden>
+        <div class="wtboxin">
+          <div class="wtchips" id="wtRcList"></div>
+          <p class="tip note" id="wtRcSum">选一档</p>
+          <div class="wtExBtns">
+            <button class="btn" id="wtRcCheck" hidden>查这张单</button>
+            <button class="btn primary" id="wtRcGo" disabled>去支付宝付款</button>
+          </div>
+          <p class="tip note" id="wtRcMsg" hidden></p>
+        </div>
+      </div>
+
+      <div class="card wtpad nst-needwrap" id="wtNeedLogin" hidden>
+        <h2 id="wtNeedTitle">还没登录慧生活</h2>
+        <p class="sub" id="wtNeedSub">接水、查看余额和消费记录都要先登录。</p>
+        <button class="btn primary block" id="wtGoLogin">去登录</button>
+      </div>
+
+      <div id="waterOn" hidden>
+        <p class="tip note wtoff" id="wtOffNote" hidden></p>
+
+        <div class="card warncard" id="wtExpired" hidden>
+          <h2 id="wtExpiredTitle">登录过期了</h2>
+          <p class="sub" id="wtExpiredSub">隔一段时间会失效，重登一次就行。</p>
+          <button class="btn primary block" id="wtRelogin">重新登录</button>
+        </div>
+
+        <p class="tip note" id="wtBalTip" hidden></p>
+        <div class="card wtstrip" id="wtLast" hidden>
+          <span class="wtstrip-t">
+            <b>刚才那次</b>
+            <span id="wtLastWhen"></span>
+          </span>
+          <span class="wtlast-v" id="wtLastV">—</span>
+          <p class="tip note" id="wtLastTip" hidden></p>
+        </div>
+
+        <!-- 2. 独立统计窗口：今日喝水 / 今日花费 / 当月花费 -->
+        <div class="card wtpad wtstat-card" id="wtBillStats" hidden>
+          <div class="wtbstats wtbs-standalone">
+            <div class="wtbs">
+              <span class="wtbs-k">今日喝水</span>
+              <b class="wtbs-v" id="wtStatVol">—</b>
+            </div>
+            <div class="wtbs">
+              <span class="wtbs-k">今日花费</span>
+              <b class="wtbs-v" id="wtStatDay">—</b>
+            </div>
+            <div class="wtbs">
+              <span class="wtbs-k">当月花费</span>
+              <b class="wtbs-v" id="wtStatMonth">—</b>
+            </div>
+          </div>
+          <p class="tip note wtbs-note" id="wtBillStatNote" hidden></p>
+        </div>
+
+        <!-- 3. 我的饮水机（直接展开，不做二级折叠菜单） -->
+        <div class="card wtpad">
+          <div class="todohd wtdev-head">
+            <span class="todotitle">我的饮水机</span>
+            <span class="v muted" id="wtDevN"></span>
+            <span class="wtadd-hd">
+              <span class="wtadd-lb">添加</span>
+              <button class="wt-ico" id="wtDevType" aria-label="手动输入编号添加">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="2.6" y="5.4" width="18.8" height="13.2" rx="3.2"/>
+                  <g fill="currentColor" stroke="none">
+                    <circle cx="7.4" cy="9.5" r="1"/>
+                    <circle cx="12" cy="9.5" r="1"/>
+                    <circle cx="16.6" cy="9.5" r="1"/>
+                    <circle cx="7.4" cy="12.7" r="1"/>
+                    <circle cx="12" cy="12.7" r="1"/>
+                    <circle cx="16.6" cy="12.7" r="1"/>
+                  </g>
+                  <path d="M8.6 15.8h6.8"/>
+                </svg>
+              </button>
+              <button class="wt-ico" id="wtDevAdd" aria-label="扫码添加饮水机">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 8.6V6.4A2.4 2.4 0 0 1 6.4 4h2.2"/>
+                  <path d="M15.4 4h2.2A2.4 2.4 0 0 1 20 6.4v2.2"/>
+                  <path d="M20 15.4v2.2a2.4 2.4 0 0 1-2.4 2.4h-2.2"/>
+                  <path d="M8.6 20H6.4A2.4 2.4 0 0 1 4 17.6v-2.2"/>
+                  <path d="M4.2 12h15.6"/>
+                </svg>
+              </button>
+            </span>
+          </div>
+          <div id="wtDevs"></div>
+          <p class="tip note" id="wtDevTip" hidden></p>
+          <button class="row tap" id="wtDevShow" hidden>
+            <span class="k">已隐藏的饮水机</span>
+            <span class="rowend">
+              <span class="v muted" id="wtDevHideN">—</span>
+              <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+          <button class="wtout" id="wtOpenApp">
+            <span class="wtout-t" id="wtRisk">接水会真的出水扣钱；充值、绑一卡通去慧生活798 里做。</span>
+            <span class="rowend">
+              <span class="v muted" id="wtPhoneShown">—</span>
+              <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+        </div>
+
+        <!-- 4. 消费记录（放到最下面，展开不遮挡饮水机） -->
+        <div class="card">
+          <div class="wtrow2">
+            <button class="row tap" id="wtBillOpen" aria-expanded="false">
+              <span class="k">消费记录</span>
+              <span class="rowend">
+                <span class="v muted" id="wtBillBrief">—</span>
+                <svg class="rowico cpchev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+              </span>
+            </button>
+          </div>
+          <div id="wtBillBox" hidden>
+            <div class="wtboxin">
+              <div id="wtBills"></div>
+              <p class="tip note" id="wtBillTip" hidden></p>
+              <button class="btn block" id="wtBillMore" hidden>加载更多</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- ================= U净洗衣（二级页，移植自 MIT 开源项目 JasonBeam/campus-daily）================= -->
   <section class="page" id="page-wash" hidden>
     <header class="pagehead">

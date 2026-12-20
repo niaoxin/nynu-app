@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.17';
-const APP_CODE = 18;
+const APP_VERSION = '0.1.18';
+const APP_CODE = 19;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -2726,6 +2726,7 @@ const SUBPAGES = ['calendar', 'rooms', 'accounts', 'notice', 'stats', 'services'
                   'parcel',
                   // 洗衣房（2026-11-29）：笑联的洗衣机状态看板。同样**必须**登记，
                   // 否则 pgOnly() 不隐藏它，会和后面那页叠在一起。
+                  'water',
                   'wash',
                   // 场地预约（0.57.0）：南师体育那套系统的空场表。
                   'venue'];
@@ -2744,6 +2745,7 @@ const SUB_PARENT = { calendar: 'schedule', rooms: 'schedule',
                       parcel: 'campus',
                       // 洗衣房也一样挂在「功能」下：出门洗衣服前看一眼哪层空着，
                       // 和接水同一个频率。它不是第 6 个 tab。
+                      water: 'campus',
                       wash: 'campus',
                       // 场地预约同样挂在「功能」下 —— 和取快递、洗衣房同一种东西：
                       // 一天可能看两次、但不够格占底部一格。
@@ -3624,7 +3626,7 @@ function switchTab(name) {
   if (name === 'campus' || name === 'services') CAMPUS.noAuto = false;
   // 接水轮询只在「功能」页看得见的时候跑。换到别的 tab 就停 ——
   // 不停的话它会在后台每 10 秒打一次服务器，最长打 10 分钟。
-  if (name !== 'campus') wtLiveStopPoll();
+  if (name !== 'water') wtLiveStopPoll();
   // 洗衣房的轮询同理：只在看得见这一页时跑。它比接水轻（30 秒一次只读），
   // 但一样不该在别的页面上打着玩。
   if (name !== 'wash') { xlPollStop(); if (window.Ujing) Ujing.stopPoll(); }
@@ -3655,14 +3657,20 @@ function switchTab(name) {
   }
   if (name === 'feedback') renderFeedback();
   if (name === 'wiki') renderWikiPage();
-  // 功能：先让滑页动画跑完再刷直饮水与快递摘要，避免切页主线程卡顿
+  // 功能：仅显示轻量的三个入口摘要，切页零阻塞
   if (name === 'campus') {
     paintMiniWallets();
     setTimeout(() => {
       if (CUR_PAGE !== 'campus') return;
-      renderWater();
       pcBrief();
     }, PG_TAB_MS + 20);
+  }
+  // 饮水机（独立二级页）
+  if (name === 'water') {
+    const wsc = $('page-water') && $('page-water').querySelector('.scroll');
+    if (wsc) wsc.scrollTop = 0;
+    paintMiniWallets();
+    renderWater();
   }
   // 取快递（二级页，0.55.0）：纯本地数据，读一次就有，不打任何服务器。
   // 每次进来都重读 —— 通知可能就在刚才那几分钟里到的。
@@ -4131,7 +4139,7 @@ watchSheetTail();
  *    （「切回来还是显示正在出水」就是这个坑的形状）。 */
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { wtLiveStopPoll(); return; }
-  if (CUR_PAGE === 'campus' && WT.live) wtLiveStartPoll();
+  if (CUR_PAGE === 'water' && WT.live) wtLiveStartPoll();
   // 0.39.0：从后台切回「学习」页也顺手查一次（同样受 CX_AUTO_SEC 挡着）。
   // 用户最常做的动作就是「课间切回来看一眼新作业」，这正是最该是最新的时刻。
   if (CUR_PAGE === 'exams') {
@@ -13041,12 +13049,14 @@ function paintMiniWallets() {
   const ws = $('mcWaterS');
 
   // ---- 饮水（慧生活798 的饮水钱包）----
+  const wb = $('nstWaterBrief');
   if (typeof WT.bal === 'number' && isFinite(WT.bal)) {
     wv.textContent = '¥' + WT.bal.toFixed(2);
     wv.className = 'mc-v';
     // 副标题写「这个数多久没变了」——见 staleText 的注释。原来写的是
     // 「多久之前读到的」，而每次进页面都会重读 ⇒ 永远「刚刚更新」。
     ws.textContent = '接水 · ' + (staleText(WT.loadedAt) || '消费记录');
+    if (wb) wb.textContent = '余额 ¥' + WT.bal.toFixed(2) + ' · 接水 · 统计 · 记录';
   } else {
     // 「没登录」和「登录了但没读到」是两件事，该做的事相反。
     // 🔴 这里看的是**设备账号**（余额属于设备那个账号），不是「两个里有一个」：
@@ -13058,6 +13068,7 @@ function paintMiniWallets() {
     // 副标题回答「点开会怎样」，**不重复大字已经说过的话**（2026-11-17 在模拟器上看到
     // 「未登录 / 登录后看余额」两行其实是一句：大字说状态，副标题又说一遍「登录后」）。
     ws.textContent = dev ? '重试' : '去登录';
+    if (wb) wb.textContent = dev ? '接水 · 今日统计 · 消费记录' : '登录后接水与查看余额';
   }
 
   // ---- 宿舍电费（财务处，2026-11-16 顶掉校园卡那一格）----
@@ -13136,12 +13147,9 @@ async function wxCardLoad(force) {
 
 if ($('mcWater')) {
   $('mcWater').addEventListener('click', () => {
-    const sub = $('nstWaterSub');
-    if (sub && sub.hidden && $('nstWaterBtn')) $('nstWaterBtn').click();
     const need = $('wtNeedLogin');
     if (need && !need.hidden) { $('wtGoLogin').click(); return; }
-    const target = ($('waterOn') && !$('waterOn').hidden)
-      ? ($('wtBillOpen') || $('waterOn')) : $('wtNeedLogin');
+    const target = $('wtBillOpen') || $('wtBillStats');
     if (target && target.scrollIntoView) {
       target.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
@@ -21346,40 +21354,12 @@ $('wtDevType').addEventListener('click', () => { wtAddDev(); });
 // 0.52.0 v7：碰一碰。机器上贴了我们写的贴纸时，贴一下就能到这台机器，
 // 不用扫码、不用输编号。
 if ($('wtDevNfc')) $('wtDevNfc').addEventListener('click', () => { wtNfcOpen(); });
-// 南师通：功能页三个一级大按键交互（饮水机二级开关 / 我的饮水机折叠 / 空调电量跳转微信小程序）
+// 南师通：饮水机改为独立二级页（#page-water），功能页只留三个统一入口
 if ($('nstWaterBtn')) {
-  $('nstWaterBtn').addEventListener('click', () => {
-    const sub = $('nstWaterSub');
-    const btn = $('nstWaterBtn');
-    const chev = $('nstWaterChev');
-    if (!sub) return;
-    const open = sub.hidden;
-    sub.hidden = !open;
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (chev) chev.classList.toggle('open', open);
-  });
+  $('nstWaterBtn').addEventListener('click', () => { switchTab('water'); });
 }
-if ($('nstDevOpen')) {
-  $('nstDevOpen').addEventListener('click', () => {
-    const box = $('nstDevBox');
-    const btn = $('nstDevOpen');
-    const chev = $('nstDevChev');
-    if (!box) return;
-    const open = box.hidden;
-    box.hidden = !open;
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (chev) chev.classList.toggle('open', open);
-  });
-}
-if ($('nstElecBtn')) {
-  $('nstElecBtn').addEventListener('click', () => {
-    const pkg = 'com.tencent.mm';
-    toast('南阳师范学院空调电量请在微信小程序内查询与充值', 3500);
-    if (window.Android && typeof window.Android.openApp === 'function') {
-      const r = String(window.Android.openApp(pkg) || '');
-      if (r === 'notinstalled') toast('手机上还没安装微信，请在微信小程序里查空调电量');
-    }
-  });
+if ($('wtBack')) {
+  $('wtBack').addEventListener('click', () => { switchTab('campus'); });
 }
 // 「已隐藏 N 台 · 恢复」：一次全恢复，不做二级页面（一共最多几十台）
 $('wtDevShow').addEventListener('click', async () => {

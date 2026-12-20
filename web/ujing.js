@@ -40,6 +40,7 @@
     codeWait: 0,
     codeTimer: 0,
     pollTimer: 0,
+    cdTimer: 0,
     activeSince: 0,
     histOpen: false,
   };
@@ -155,7 +156,7 @@
     var ver = 'Android';
     var m = String(navigator.userAgent || '').match(/Android\s+([0-9.]+)/i);
     if (m) ver = 'Android ' + m[1];
-    return 'NanShiTong/0.1.17 (' + ver + ')';
+    return 'NanShiTong/0.1.18 (' + ver + ')';
   }
   function loginHeaders(clientId) {
     return {
@@ -453,6 +454,18 @@
     }
     var oid = scan.orderId ? String(scan.orderId) : '';
     if (oid === '0' || oid === 'null') oid = '';
+    // 读取真实剩余秒数（仅当服务端返回时才显示倒计时，不编造时间）
+    var remSec = null;
+    var rawRem = scan.remainTime != null ? scan.remainTime
+      : (scan.remainingTime != null ? scan.remainingTime
+      : (scan.leftTime != null ? scan.leftTime
+      : (info.remainTime != null ? info.remainTime : null)));
+    if (rawRem !== null && rawRem !== '' && isFinite(Number(rawRem)) && Number(rawRem) >= 0) {
+      remSec = Math.floor(Number(rawRem));
+    } else if (scan.endTime || scan.expectEndTime || info.endTime) {
+      var et = Date.parse(String(scan.endTime || scan.expectEndTime || info.endTime).replace(/-/g, '/'));
+      if (isFinite(et) && et > Date.now()) remSec = Math.floor((et - Date.now()) / 1000);
+    }
     var snap = {
       id: id,
       qr: qr,
@@ -465,6 +478,7 @@
       state: Number(scan.status != null ? scan.status : -1),
       createEnabled: !!scan.createOrderEnabled,
       activeOrderId: oid,
+      remainSeconds: remSec,
       programs: programs,
       fetchedAt: Date.now(),
     };
@@ -762,9 +776,45 @@
     paint();
   }
 
-  /* ---------------------- Polling ---------------------- */
+  /* ---------------------- Polling & Countdown ---------------------- */
+  function liveRemainForDev(did, snap) {
+    // 优先使用本人当前正在运行的订单剩余时间
+    if (S.rec && S.rec.deviceId === did && S.rec.order && orderRunning(S.rec.order) && S.rec.order.remainSeconds != null) {
+      var elapsedOrd = Math.max(0, Math.floor((Date.now() - (Number(S.rec.updatedAt) || Date.now())) / 1000));
+      return Math.max(0, S.rec.order.remainSeconds - elapsedOrd);
+    }
+    if (snap && snap.remainSeconds != null) {
+      var elapsedSnap = Math.max(0, Math.floor((Date.now() - (Number(snap.fetchedAt) || Date.now())) / 1000));
+      return Math.max(0, snap.remainSeconds - elapsedSnap);
+    }
+    return null;
+  }
   function stopPoll() {
     if (S.pollTimer) { clearTimeout(S.pollTimer); S.pollTimer = 0; }
+    if (S.cdTimer) { clearInterval(S.cdTimer); S.cdTimer = 0; }
+  }
+  function ensureCdTimer() {
+    if (S.cdTimer) return;
+    if (win.CUR_PAGE !== 'wash') return;
+    var hasRunningCd = false;
+    if (S.rec && S.rec.order && orderRunning(S.rec.order) && S.rec.order.remainSeconds != null) hasRunningCd = true;
+    for (var i = 0; i < S.devs.length && !hasRunningCd; i++) {
+      var sn = S.snaps[S.devs[i].id];
+      if (sn && sn.state === 1 && liveRemainForDev(S.devs[i].id, sn) !== null) hasRunningCd = true;
+    }
+    if (!hasRunningCd) return;
+    S.cdTimer = setInterval(function () {
+      if (win.CUR_PAGE !== 'wash') { clearInterval(S.cdTimer); S.cdTimer = 0; return; }
+      var cdEls = document.querySelectorAll('[data-uj-cd]');
+      if (!cdEls.length) { clearInterval(S.cdTimer); S.cdTimer = 0; return; }
+      for (var j = 0; j < cdEls.length; j++) {
+        var el = cdEls[j];
+        var did = el.getAttribute('data-uj-cd');
+        var sec = liveRemainForDev(did, S.snaps[did]);
+        if (sec === null) continue;
+        el.textContent = el.getAttribute('data-uj-prefix') + fmtSec(sec);
+      }
+    }, 1000);
   }
   function startPoll() {
     stopPoll();
@@ -847,8 +897,12 @@
       : (o ? orderLabel(o.status) : '正在同步订单…');
     var subParts = [rec.deviceLabel, rec.programName, o && o.priceYuan ? '¥' + o.priceYuan : fmtFen(rec.priceFen)].filter(Boolean);
     var cdLine = '';
-    if (o && o.remainSeconds != null && orderRunning(o)) cdLine = '剩余约 ' + fmtSec(o.remainSeconds);
-    else if (o && o.countDown != null && orderUnpaid(o)) cdLine = '付款倒计时 ' + fmtSec(o.countDown);
+    var cdAttr = '';
+    if (o && o.remainSeconds != null && orderRunning(o)) {
+      var remO = liveRemainForDev(rec.deviceId, null);
+      cdLine = '剩余约 ' + fmtSec(remO != null ? remO : o.remainSeconds);
+      cdAttr = ' data-uj-cd="' + esc(rec.deviceId) + '" data-uj-prefix="剩余约 "';
+    } else if (o && o.countDown != null && orderUnpaid(o)) cdLine = '付款倒计时 ' + fmtSec(o.countDown);
     var note = rec.startMessage || '';
 
     var btns = '';
@@ -869,7 +923,7 @@
     box.innerHTML =
       '<div class="card wtpad uj-order">' +
         '<div class="uj-ord-hd"><b>' + esc(statusTxt) + '</b>' +
-        (cdLine ? '<span class="uj-cd">' + esc(cdLine) + '</span>' : '') + '</div>' +
+        (cdLine ? '<span class="uj-cd"' + cdAttr + '>' + esc(cdLine) + '</span>' : '') + '</div>' +
         '<p class="sub">' + esc(subParts.join(' · ')) + '</p>' +
         (note ? '<p class="tip note">' + esc(note) + '</p>' : '') +
         '<div class="uj-btns">' + btns + '</div>' +
@@ -912,6 +966,12 @@
     box.innerHTML = S.devs.map(function (d) {
       var snap = S.snaps[d.id];
       var st = snap ? stateLabel(snap.state, snap.createEnabled, snap.activeOrderId) : { txt: '点刷新获取状态', cls: 'off' };
+      // 空闲时不显示时间；洗衣中且拿到真实剩余时间时显示实时倒计时
+      var isRunning = !!snap && (snap.state === 1 || (S.rec && S.rec.deviceId === d.id && orderRunning(S.rec.order)));
+      var rem = isRunning ? liveRemainForDev(d.id, snap) : null;
+      var badgeTxt = (isRunning && rem !== null) ? ('洗衣中 · ' + fmtSec(rem)) : st.txt;
+      var badgeAttr = (isRunning && rem !== null)
+        ? (' data-uj-cd="' + esc(d.id) + '" data-uj-prefix="洗衣中 · "') : '';
       var open = S.openDev === d.id;
       var progsHtml = '';
       if (open) {
@@ -944,7 +1004,7 @@
         '<button type="button" class="uj-dev-hd" data-did="' + esc(d.id) + '">' +
           '<span class="uj-dev-t"><b>' + esc(d.number || d.title || '洗衣机') + '</b>' +
           '<i>' + esc([d.store, d.title].filter(Boolean).join(' · ')) + '</i></span>' +
-          '<span class="uj-badge ' + st.cls + '">' + esc(st.txt) + '</span>' +
+          '<span class="uj-badge ' + st.cls + '"' + badgeAttr + '>' + esc(badgeTxt) + '</span>' +
         '</button>' +
         (open ? '<div class="uj-dev-bd">' + progsHtml + '</div>' : '') +
       '</div>';
@@ -987,6 +1047,7 @@
     renderOrderCard();
     renderDevs();
     renderHist();
+    ensureCdTimer();
   }
 
   function startCodeTimer() {

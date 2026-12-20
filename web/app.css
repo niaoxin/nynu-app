@@ -9844,3 +9844,12 @@ html[data-theme="dark"] .uj-badge.bad { color: #FF453A; }
   html:not([data-theme="light"]) .nst-ico-wash { color: #7D7AFF; }
 }
 html[data-theme="dark"] .nst-ico-wash { color: #7D7AFF; }
+
+/* ==================== 饮水机独立页面优化 ==================== */
+.wtstat-card { padding: 12px !important; }
+.wtbs-standalone { margin: 0 !important; }
+.wtdev-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.wtdev-head .wtadd-hd { margin-left: auto; }
+.wt-rc-card { margin-bottom: var(--gap-card); }
+#page-water .card { margin-bottom: 10px; }
+#page-water .wtout { margin-top: 8px; }
