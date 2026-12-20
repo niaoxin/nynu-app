@@ -2289,6 +2289,21 @@
     /** 有没有应用内下载能力（网页版没有）。 */
     available: function () { return !!updRaw(); },
 
+    /** 原生检查更新清单（绕开 CORS，按顺序试多个代理地址）。 */
+    checkStart: function (urls, timeoutMs) {
+      var a = updRaw();
+      if (!a || typeof a.checkStart !== 'function') return null;
+      try { return updJson(a.checkStart(JSON.stringify(urls || []), timeoutMs || 6000)); }
+      catch (e) { return { ok: false, error: '调用原生检查更新出错：' + e }; }
+    },
+
+    checkState: function (id) {
+      var a = updRaw();
+      if (!a || typeof a.checkState !== 'function') return null;
+      try { return updJson(a.checkState(id)); }
+      catch (e) { return { ok: false, error: '读取检查更新状态出错：' + e }; }
+    },
+
     /** 入队下载 → {ok, id} 或 {ok:false, error} */
     start: function (url, name) {
       var a = updRaw();

@@ -1,6 +1,6 @@
 # 南师通（Android）
 
-面向**南阳师范学院（NYNU）**的轻量化统一校园 Android 客户端。
+面向**南阳师范学院（NYNU）**的轻量化统一校园 Android 客户端，当前维护开发者：**[`@niaoxin`](https://github.com/niaoxin/nynu-app)**。
 
 本项目基于开源项目 **[航院通（hangyuantong）](https://github.com/Marchematics/hangyuantong)**（原作者 `@hobson2233`，MIT License）改造；U净洗衣模块协议与订单安全状态机参考并移植自 **[校日常（campus-daily）](https://github.com/JasonBeam/campus-daily)**（原作者 `JasonBeam`，MIT License）。完整许可声明见 [LICENSE](LICENSE)。
 
@@ -8,11 +8,12 @@
 
 ---
 
-## 当前版本：`v0.1.22`（`versionCode = 23`）
+## 当前版本：`v0.1.32`（`versionCode = 33`）
 
 ### 已上线功能
 
-- **青果教务课表**（`web/nynu_adapter.js`）
+- **青果教务课表 + 默认校外 WebVPN**（`web/nynu_adapter.js`）
+  - 默认开启校外 WrdVPN（`https://vpn.nynu.edu.cn`），可在「我的 → 账号管理 → 校外 WebVPN」切换回校内直连
   - 支持统一身份认证网页登录与 Cookie 同步（`authserver.nynu.edu.cn` → `nysyjw.nynu.edu.cn/nysfjw`）
   - 自动识别 `GBK` / `GB2312` / `GB18030` 编码，避免中文乱码
   - 已适配个人课表（单双周、非连续周、同格多课、跨天同课合并及个人信息解析）
@@ -39,15 +40,20 @@
     - 查看空闲 / 洗衣中 / 已被预约 / 故障 / 离线状态及洗涤程序与价格
     - 支持预约下单、支付宝收银台跳转（`openAlipayUrl` / `payAlipay`）、本人订单倒计时、取消未付款单、联网机型立刻启动（试用）与 7 天内历史订单
     - 保留一键打开官方 U净 App 兜底（`com.midea.vm.washer`）
-- **底栏与账号管理**
-  - 底部 4 个主导航：**课表 / 学习 / 功能 / 我的**
-  - 账号管理仅保留实际使用的账号：**教务系统 / 学习通 / 慧生活 · 设备 / U净洗衣**
+- **GitHub 在线更新（国内代理直连）**
+  - 默认**每天自动检查一次**仓库 `main` 分支的 `version.json`（也可在「我的 → 检查更新」改为每次打开 / 每周一次 / 手动检查）
+  - 内置多条代理线路自动故障转移：`gh-proxy.com` → `ghproxy.net` → `github.akams.cn` → `jsDelivr CDN`（清单兜底）→ GitHub 直连，支持在设置中填写自定义代理前缀
+  - APK 内走原生 `HttpURLConnection` 检查清单与下载安装包（绕开 WebView CORS 限制，支持跨协议重定向与 HTML 错误页拦截），下载后自动校验 SHA-256 并拉起系统安装器
+- **外观配色与精简界面**
+  - 外观设置精简为预设配色与 7 项自定义颜色（移除冗余布局/显示/高级 CSS 配置）
+  - 底栏 4 个主导航：**课表 / 学习 / 功能 / 我的**
+  - 账号管理仅保留实际使用的账号：**教务系统 / 校外 WebVPN / 学习通 / 慧生活 · 设备 / U净洗衣**
   - 延迟刷新功能页摘要，避免切换底栏卡顿
 
 ### 已精简移除的郑航 / 冗余功能
 
-- 远程统计、反馈、更新、配对、日历托管等原项目后端服务（`hobson.cc` / `dpdns.org` / `wiki.zua.fan` / `zua.edu.cn`）
-- 完美校园、笑联洗衣、场地预约、校园门户、财务处、校园公告、学校应用、Wiki、课表分享、空教室查询、空调电量入口、接水积分与 NFC 碰一碰、中国大学 MOOC、学习页考试/成绩/学分视图
+- 远程统计、反馈、配对、日历托管等原项目后端服务（`hobson.cc` / `dpdns.org` / `wiki.zua.fan` / `zua.edu.cn`）
+- 完美校园、笑联洗衣、场地预约、校园门户、财务处、校园公告、学校应用、Wiki、课表分享、空教室查询、空调电量/宿舍电费入口、接水积分与 NFC 碰一碰、中国大学 MOOC、学习页考试/成绩/学分视图、问题反馈与说明入口、外观高级 CSS/布局配置
 
 ---
 
@@ -92,9 +98,14 @@ python android\build_apk.py --clean --no-minify
 
 ---
 
+## 发布在线更新流程
+
+1. 同步递增 `web/app.js`（`APP_VERSION` / `APP_CODE`）、`MainActivity.java`（`UA_TAG`）、`web/ujing.js`、`android/build_apk.py`（`VERSION_NAME` / `VERSION_CODE`）与 `version.json`（更新 `notes`）。
+2. 执行 `python android\build_apk.py --clean --no-minify`，脚本会自动更新 `version.json` 中的 `size`、`sha256` 及 GitHub Release / 代理下载地址。
+3. 在 GitHub 仓库的 **Releases** 中创建对应标签 `v<version>` 并上传 `android/dist/nanshitong-<version>.apk`，然后将代码与 `version.json` 推送到 `main`。
+
 ## 后续计划
 
-- 校外 WebVPN 接入（`nynu_adapter.js` 已预留配置项）
 - 按需适配教务成绩查询、考试安排等只读接口
 
 ---

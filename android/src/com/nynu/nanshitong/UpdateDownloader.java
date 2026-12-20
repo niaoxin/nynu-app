@@ -11,6 +11,7 @@ import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -21,6 +22,8 @@ import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.net.UnknownHostException;
 import java.security.MessageDigest;
+
+import org.json.JSONArray;
 
 /**
  * 应用内下载更新 + 拉起系统安装器。
@@ -70,6 +73,22 @@ public class UpdateDownloader {
 
     /** 进程内只跑一个任务：更新包只有一个，两个任务抢同一个文件只会互相写坏。 */
     private static volatile Task cur;
+    /** 异步检查更新清单任务（独立于下载任务，不阻塞 WebView JS 线程且绕开 CORS）。 */
+    private static volatile CheckTask curCheck;
+    private static final int MAX_REDIRECTS = 5;
+    private static final int MAX_MANIFEST_BYTES = 256 * 1024;
+
+    static class CheckTask {
+        int id;
+        String[] urls;
+        int timeoutMs;
+        volatile boolean done;
+        volatile boolean success;
+        volatile String url;
+        volatile String body;
+        volatile String kind;
+        volatile String error;
+    }
 
     static class Task {
         int id;
@@ -155,6 +174,167 @@ public class UpdateDownloader {
         return -1;
     }
 
+    /** 打开 GET 连接并手动跟随重定向（含 http/https 跨协议 301/302/303/307/308）。 */
+    private static HttpURLConnection openGet(String startUrl, int connectMs, int readMs) throws Exception {
+        String u = startUrl;
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            if (!(u.startsWith("http://") || u.startsWith("https://"))) {
+                throw new IllegalArgumentException("重定向地址不是 http/https");
+            }
+            URL parsed = new URL(u);
+            HttpURLConnection c = (HttpURLConnection) parsed.openConnection();
+            c.setRequestMethod("GET");
+            c.setConnectTimeout(connectMs);
+            c.setReadTimeout(readMs);
+            c.setInstanceFollowRedirects(false);
+            // 不要压缩：要 identity，避免 Content-Length 与实际写入字节数不一致
+            c.setRequestProperty("Accept-Encoding", "identity");
+            c.setRequestProperty("User-Agent", "nanshitong-updater");
+            c.setRequestProperty("Cache-Control", "no-cache");
+            c.setUseCaches(false);
+            int code = c.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String loc = c.getHeaderField("Location");
+                c.disconnect();
+                if (loc == null || loc.trim().isEmpty()) {
+                    throw new IllegalStateException("重定向缺少 Location（HTTP " + code + "）");
+                }
+                u = new URL(parsed, loc.trim()).toString();
+                continue;
+            }
+            return c;
+        }
+        throw new IllegalStateException("重定向次数过多");
+    }
+
+    // ---------------------------------------------------------------- 检查更新清单
+
+    /** 依次请求多个更新清单 URL（JSON 数组），绕开 WebView CORS。 */
+    @JavascriptInterface
+    public String checkStart(String urlsJson, int timeoutMs) {
+        try {
+            JSONArray arr = new JSONArray(urlsJson == null ? "[]" : urlsJson);
+            String[] urls = new String[arr.length()];
+            int count = 0;
+            for (int i = 0; i < arr.length(); i++) {
+                String s = arr.optString(i, "").trim();
+                if (s.startsWith("http://") || s.startsWith("https://")) {
+                    urls[count++] = s;
+                }
+            }
+            if (count == 0) return err("没有可用的更新检查地址");
+            String[] trimmed = new String[count];
+            System.arraycopy(urls, 0, trimmed, 0, count);
+
+            CheckTask ct = new CheckTask();
+            ct.id = (int) (System.currentTimeMillis() % 1000000) + 1;
+            ct.urls = trimmed;
+            ct.timeoutMs = Math.max(2500, Math.min(timeoutMs > 0 ? timeoutMs : 6000, 12000));
+            curCheck = ct;
+
+            final CheckTask fct = ct;
+            Thread th = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    runCheck(fct);
+                }
+            }, "nst-upd-check");
+            th.setDaemon(true);
+            th.start();
+
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("id", ct.id);
+            return o.toString();
+        } catch (Throwable e) {
+            return err(String.valueOf(e));
+        }
+    }
+
+    private void runCheck(CheckTask ct) {
+        String lastKind = "net";
+        String lastErr = "连不上更新服务器";
+        for (int i = 0; i < ct.urls.length; i++) {
+            String u = ct.urls[i];
+            HttpURLConnection c = null;
+            InputStream in = null;
+            try {
+                c = openGet(u, ct.timeoutMs, ct.timeoutMs);
+                int code = c.getResponseCode();
+                if (code != HttpURLConnection.HTTP_OK) {
+                    lastKind = "http";
+                    lastErr = "更新服务暂时不可用（HTTP " + code + "）";
+                    continue;
+                }
+                in = new BufferedInputStream(c.getInputStream(), 4096);
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int n, total = 0;
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > MAX_MANIFEST_BYTES) {
+                        throw new IllegalStateException("清单体积异常");
+                    }
+                    bos.write(buf, 0, n);
+                }
+                String body = bos.toString("UTF-8").trim();
+                if (body.startsWith("\uFEFF")) body = body.substring(1).trim();
+                JSONObject j = new JSONObject(body);
+                if (!j.optString("version", "").trim().isEmpty()) {
+                    ct.success = true;
+                    ct.url = u;
+                    ct.body = body;
+                    ct.done = true;
+                    return;
+                }
+                lastKind = "http";
+                lastErr = "更新清单格式不对";
+            } catch (SocketTimeoutException e) {
+                lastKind = "timeout";
+                lastErr = "更新服务器响应太慢，稍后再试";
+            } catch (UnknownHostException e) {
+                lastKind = "net";
+                lastErr = "连不上更新服务器";
+            } catch (ConnectException e) {
+                lastKind = "net";
+                lastErr = "连不上更新服务器";
+            } catch (Throwable e) {
+                lastKind = "http";
+                lastErr = "更新服务暂时不可用";
+            } finally {
+                try { if (in != null) in.close(); } catch (Throwable e) { }
+                try { if (c != null) c.disconnect(); } catch (Throwable e) { }
+            }
+        }
+        ct.success = false;
+        ct.kind = lastKind;
+        ct.error = lastErr;
+        ct.done = true;
+    }
+
+    @JavascriptInterface
+    public String checkState(long id) {
+        try {
+            CheckTask ct = curCheck;
+            if (ct == null || (id > 0 && ct.id != id)) {
+                return err("找不到更新检查任务");
+            }
+            JSONObject o = new JSONObject();
+            o.put("ok", true);
+            o.put("done", ct.done);
+            if (ct.done) {
+                o.put("success", ct.success);
+                o.put("url", ct.url == null ? "" : ct.url);
+                o.put("body", ct.body == null ? "" : ct.body);
+                o.put("kind", ct.kind == null ? "" : ct.kind);
+                o.put("error", ct.error == null ? "" : ct.error);
+            }
+            return o.toString();
+        } catch (Throwable e) {
+            return err(String.valueOf(e));
+        }
+    }
+
     // ---------------------------------------------------------------- 下载
 
     /**
@@ -228,25 +408,17 @@ public class UpdateDownloader {
         OutputStream out = null;
         File part = t.part;
         try {
-            // 清单里的地址可能是 302 到对象存储。HttpURLConnection 默认跟随同协议
-            // 重定向，这里显式打开，免得某些实现默认关闭时我们去读一个 302 的正文。
-            HttpURLConnection.setFollowRedirects(true);
-            c = (HttpURLConnection) new URL(t.url).openConnection();
+            c = openGet(t.url, CONNECT_MS, READ_MS);
             t.conn = c;
-            c.setRequestMethod("GET");
-            c.setConnectTimeout(CONNECT_MS);
-            c.setReadTimeout(READ_MS);
-            c.setInstanceFollowRedirects(true);
-            // 🔴 不要压缩：要 identity。服务器若 gzip 了，Content-Length 是压缩后
-            //    的长度，而我们写盘的是压缩数据 —— 校验必然对不上。
-            c.setRequestProperty("Accept-Encoding", "identity");
-            c.setRequestProperty("User-Agent", "nanshitong-updater");
-            c.setRequestProperty("Cache-Control", "no-cache");
-            c.setUseCaches(false);
 
             int code = c.getResponseCode();
             if (code != HttpURLConnection.HTTP_OK) {
-                fail(t, 1004, "下载地址不对（HTTP " + code + "）");
+                fail(t, 1004, "下载地址暂不可用（HTTP " + code + "）");
+                return;
+            }
+            String ctype = String.valueOf(c.getContentType()).toLowerCase();
+            if (ctype.startsWith("text/html")) {
+                fail(t, 1004, "代理返回了网页而非安装包，正在切换线路");
                 return;
             }
             t.total = lenOf(c);              // 可能是 -1：chunked 就没有总长

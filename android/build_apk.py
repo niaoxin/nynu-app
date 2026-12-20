@@ -94,8 +94,12 @@ KEYTOOL = JDK / "bin" / "keytool.exe"
 CNB_APK_BASE = ""
 CNB_APK_NAME = "南师通.apk"
 
-VERSION_NAME = "0.1.31"
-VERSION_CODE = 32
+# GitHub 仓库与默认国内代理前缀（用于生成 version.json 的发布与代理下载地址）
+GH_REPO = "niaoxin/nynu-app"
+GH_PROXY_PREFIX = "https://gh-proxy.com/"
+
+VERSION_NAME = "0.1.32"
+VERSION_CODE = 33
 PKG = "com.nynu.nanshitong"
 
 # 2026-11-01：`--debug` 让 APK 带 debuggable=true（aapt2 的 --debug-mode）。
@@ -309,16 +313,10 @@ def write_manifest(apk: Path):
     #    （2026-10-27 南师侧在他那边翻出来的，同一个形状；我这边也一样，
     #      上一版 0.17.3 的日期是我手工改的，不是脚本写的。）
     info["date"] = datetime.date.today().isoformat()
-    # 放在 /dl/ 子目录下：_headers 只支持尾部通配（/nanshitong/dl/*），
-    # 放在 /nanshitong/ 根上就没法给 .apk 单独一条长缓存规则。
-    info["apk"] = ""
-    # 国内线路（腾讯云 CNB）。和上面那条是**同一个包**，只是线路不同 ——
-    # 主站走 Cloudflare，国内下起来慢，App 的「立即更新」优先用这条。
-    # ⚠️ 这条地址要求**已经用 upload_cnb.py 传过这个版本**（见 README「发版顺序」）。
-    # ⚠️ 拼的时候用 + 不用 %：`quote("南师通.apk")` 的结果里全是 `%E8%88%AA…`，
-    #    拿去 `%` 格式化会被当成格式符，报 "not enough arguments for format string"。
-    info["apk_cn"] = ""
-    info["page"] = ""
+    apk_url = f"https://github.com/{GH_REPO}/releases/download/v{VERSION_NAME}/nanshitong-{VERSION_NAME}.apk"
+    info["apk"] = apk_url
+    info["apk_cn"] = f"{GH_PROXY_PREFIX}{apk_url}"
+    info["page"] = f"https://github.com/{GH_REPO}/releases/tag/v{VERSION_NAME}"
     notes = read_notes()
     if notes:
         info["notes"] = notes

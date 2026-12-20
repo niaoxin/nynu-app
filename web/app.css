@@ -5221,6 +5221,28 @@ html[data-theme="dark"] .g-block[data-par]::after { background: rgba(255, 255, 2
 }
 .updline-sw:active { opacity: .7; }
 .updline-k { font-size: calc(12px*var(--fs-k,1)); color: var(--sub); }
+.upd-proxies {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px;
+}
+.upd-px {
+  padding: 6px 11px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card);
+  color: var(--sub); font-family: inherit; font-size: calc(12px*var(--fs-k,1));
+}
+.upd-px.on {
+  border-color: var(--accent); background: var(--accent-soft, rgba(37,99,235,.1));
+  color: var(--accent); font-weight: 600;
+}
+.upd-pxbox {
+  display: flex; gap: 8px; align-items: center; margin-top: 10px;
+}
+.upd-pxin {
+  flex: 1 1 auto; min-width: 0; padding: 9px 11px;
+  border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text);
+  font-family: inherit; font-size: calc(13px*var(--fs-k,1));
+}
+.upd-pxbox .btn { flex: 0 0 auto; padding: 8px 14px; }
 
 /* ================= 校园公告 =================
  *

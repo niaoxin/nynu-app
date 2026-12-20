@@ -1,13 +1,18 @@
 {
   "name": "南师通",
-  "version": "0.1.31",
-  "code": 32,
+  "version": "0.1.32",
+  "code": 33,
   "date": "2026-12-20",
-  "size": 1276805,
-  "sha256": "259eb32025b186f5dd582661845aabf12dfe93e70cba5db7fa34570f5670595f",
-  "apk": "",
-  "apk_cn": "",
-  "page": "",
-  "notes": "南师通安卓端初始工程框架：完成品牌与包名迁移、切断原项目统计上报、接入南阳师范学院青果教务与 WebVPN 适配层骨架。",
+  "size": 1280901,
+  "sha256": "950205e768b482425538a0cc68934d6b20237a14d2cf9bcee47eba8fecf7f29f",
+  "apk": "https://github.com/niaoxin/nynu-app/releases/download/v0.1.32/nanshitong-0.1.32.apk",
+  "apk_cn": "https://gh-proxy.com/https://github.com/niaoxin/nynu-app/releases/download/v0.1.32/nanshitong-0.1.32.apk",
+  "page": "https://github.com/niaoxin/nynu-app/releases/tag/v0.1.32",
+  "notes": [
+    "将本项目当前开发者署名更新为 niaoxin（保留上游开源项目 MIT 致谢）",
+    "新增 GitHub 在线检查更新与国内代理自动下载安装（默认每天自动检查）",
+    "内置多条代理线路（gh-proxy / ghproxy.net / akams / GitHub 直连）自动切换，支持自定义代理",
+    "原生 HTTP 检查清单绕开 WebView CORS 限制，支持 SHA-256 校验与断点失败切换线路"
+  ],
   "channel": "stable"
 }

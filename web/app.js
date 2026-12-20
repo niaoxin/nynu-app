@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.31';
-const APP_CODE = 32;
+const APP_VERSION = '0.1.32';
+const APP_CODE = 33;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -538,7 +538,7 @@ let CFG = Object.assign(
     // 检查更新：默认开着，默认**每天查一次**（一次请求，几百字节）。
     // 为什么不是「每次打开」：一天开十次 App 就查十次，而一天之内
     // 根本不会有新版本 —— 纯属白耗流量。想更勤可以在设置里改成「每次打开」。
-    updOn: true, updFreq: 'daily', updLast: 0, updSkip: '',
+    updOn: true, updFreq: 'daily', updLast: 0, updSkip: '', updLine: 'ghproxy', updProxy: '',
     // 匿名问题上报（0.47.6）：默认开。关掉之后一条都不发、也不攒。
     // 只用于「哪一步没成功」，不含任何能指到人的东西（见 reportProblem）。
     reportOn: true,
@@ -17350,7 +17350,7 @@ const ABOUT_GH = 'https://github.com/niaoxin/nynu-app';
  *
  *  ⚠️ 别改成「按钮留着但点了不跳」：一颗点了没反应的按钮比没有更糟。
  *  ⚠️ 「看源码」不受影响，它指 CNB（ABOUT_REPO），一直能用。 */
-const GH_ALIVE = false;
+const GH_ALIVE = true;
 // 网页版。和 App 是同一份前端代码（`mobile/web`），所以「网站」也是这个项目本身，
 // 不是另做一个 —— 写进关于页是为了让人能在电脑上直接用，也能转给同学。
 // 🔴 0.44.2：主域名从 dpdns.org 换成 hobson.cc。
@@ -17388,19 +17388,26 @@ const ABOUT_HOSTS = ['qm.qq.com',
 
 const ABOUT_REFS = [
   {
+    name: '航院通（hangyuantong）',
+    by: 'hobson2233 · MIT 许可',
+    why: '南师通基于该开源项目改造，沿用其前端框架、课表界面与安卓原生桥架构。',
+    go: '在 GitHub 打开',
+    url: 'https://github.com/Marchematics/hangyuantong',
+  },
+  {
+    name: '校日常（campus-daily）',
+    by: 'JasonBeam · MIT 许可',
+    why: 'U净洗衣协议与订单安全状态机参考并移植自该项目。',
+    go: '在 GitHub 打开',
+    url: 'https://github.com/JasonBeam/campus-daily',
+  },
+  {
     name: 'WaterWidget',
     by: 'nocookies111 · MIT 许可',
     why: '饮水机部分照公开说明自写，未用其代码。'
        + '它和慧生活798 官方都没参与这个 App。',
     go: '在 GitHub 打开',
     url: 'https://github.com/nocookies111/life-798',
-  },
-  {
-    name: 'ZUA Wiki',
-    by: '在校学生自建 · wiki.zua.fan',
-    why: '校内百科，只放入口，内容在它自己的站上',
-    go: '打开 wiki.zua.fan',
-    url: '',
   },
   {
     name: '校园前端模板',
@@ -17457,6 +17464,7 @@ function aboutCached() {
 /** 去站上取一次。拿不到一律返回 null —— 这个功能**不许有错误提示**：
  *  用户点「关于」是为了看署名，不是来看「网络异常的」。 */
 function aboutFetch() {
+  if (!ABOUT_URL) return Promise.resolve(null);
   if (typeof fetch !== 'function') return Promise.resolve(null);
   const ctl = (typeof AbortController === 'function') ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) {} }, ABOUT_WAIT) : 0;
@@ -17533,19 +17541,17 @@ function aboutHtml(state) {
     + '<div class="ab-hd">这个项目</div>'
     + '<div class="ab-item">'
     + '<div class="ab-name">南师通 · MIT 许可</div>'
-    // 开发者署名（2026-11-20 用户：「还有关于本项目，写上开发者，霍布森」）。
-    // 摆在项目名下面一行小字，和「参考的项目」里每位作者同一个位置 ——
-    // 自己的名字不给更大的字号：这一页是说明，不是名片。
-    + '<div class="ab-by">开发者 霍布森</div>'
+    // 开发者署名：当前维护与南师大适配开发者为 niaoxin（上游致谢见「参考的项目」）。
+    + '<div class="ab-by">开发者 niaoxin</div>'
     + '<p>网页版与 App 同一份代码，公开可查，'
     + '也可改造为其他学校的版本。</p>'
     + (ABOUT_SITE
       ? '<button class="ab-go" data-url="' + escAttr(ABOUT_SITE) + '">打开网站'
         + '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>'
       : '')
-    + '<button class="ab-go" data-url="' + escAttr(ABOUT_REPO) + '">看源码'
+    + '<button class="ab-go" data-url="' + escAttr(ABOUT_REPO) + '">看源码（GitHub）'
     + '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>'
-    + (GH_ALIVE
+    + (GH_ALIVE && ABOUT_GH && ABOUT_GH !== ABOUT_REPO
       ? '<button class="ab-go" data-url="' + escAttr(ABOUT_GH) + '">GitHub'
         + '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>'
       : '')
@@ -17612,8 +17618,10 @@ function aboutRefsHtml() {
     + '<div class="ab-name">' + esc(x.name) + '</div>'
     + '<div class="ab-by">' + esc(x.by) + '</div>'
     + '<p>' + esc(x.why) + '</p>'
-    + '<button class="ab-go" data-url="' + escAttr(x.url) + '">' + esc(x.go)
-    + '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>'
+    + (x.url
+      ? '<button class="ab-go" data-url="' + escAttr(x.url) + '">' + esc(x.go)
+        + '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>'
+      : '')
     + '</div>').join('');
 
   return '<button class="ab-back" id="abBack">'
@@ -17654,7 +17662,7 @@ function aboutSummary(state) {
   if (!v) return;
   const st = state || ABOUT_FALLBACK;
   v.textContent = (st.contact && st.contact.id)
-    ? '网站 · 源码 · 联系方式' : '网站 · 源码 · 参考的项目';
+    ? '源码 · 联系方式' : '源码 · 参考的项目';
 }
 
 function aboutBind() {
@@ -17742,9 +17750,8 @@ function aboutBind() {
  *     这时候盖一张卡上去，用户第一反应是「怎么一打开就推销」。
  */
 function starAskOnce() {
-  // 账号没了就别伸手（见 GH_ALIVE 那段）。这条要在最前面 —— 后面每一条
-  // 都是「什么时候可以打扰人」的判断，账号不可用时这些判断没有意义。
-  if (!GH_ALIVE) return;
+  // 南师通：不主动弹窗求 Star，仅在「关于本项目」内保留 GitHub 入口。
+  return;
   if (CFG.starAsked) return;
   if ((CFG.launchN || 0) < 2) return;
   if (!DATA || !(DATA.courses || []).length) return;
@@ -21773,21 +21780,82 @@ window.appBack = function () {
 // 🔴 2026-12-08：三端不再共用同一份版本号。安卓仍是 /hangyuantong/version.json；
 //    鸿蒙和 iOS 各自有独立清单（它们发版节奏不同，共用一份会出现
 //    「包里是 0.61.0、清单还写 0.60.1，永远收不到提醒」）。
-const UPD_STABLE = [];
-/* iOS / 鸿蒙各自只读一份，不回退到安卓清单 —— 安卓的 apk 对这两个壳
-   既是错的文件，版本号也不是同一条线。 */
+// 南师通：从 GitHub 仓库读取 version.json，默认走国内可用代理节点，支持多节点自动故障转移与自定义代理。
+const GH_REPO_SLUG = 'niaoxin/nynu-app';
+const GH_MANIFEST_RAW = 'https://raw.githubusercontent.com/' + GH_REPO_SLUG + '/main/version.json';
+const GH_MANIFEST_CDN = 'https://cdn.jsdelivr.net/gh/' + GH_REPO_SLUG + '@main/version.json';
+const UPD_PROXIES_DEFAULT = [
+  { id: 'ghproxy', name: 'gh-proxy', full: 'gh-proxy 代理', prefix: 'https://gh-proxy.com/' },
+  { id: 'ghproxy_net', name: 'ghproxy.net', full: 'ghproxy.net 代理', prefix: 'https://ghproxy.net/' },
+  { id: 'akams', name: 'akams', full: 'akams 代理', prefix: 'https://github.akams.cn/' },
+  { id: 'direct', name: '直连', full: 'GitHub 直连', prefix: '' },
+];
+
+/** 规范化用户自定义的 GitHub 代理前缀，仅允许 http/https，并保证末尾带 `/`。 */
+function updNormalizeProxy(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (!/^https?:\/\/[A-Za-z0-9.-]+/i.test(s)) return '';
+  return s.endsWith('/') ? s : (s + '/');
+}
+
+/** 代理线路表（若有有效自定义代理则加入 `custom`）。 */
+function updProxyList() {
+  const cp = updNormalizeProxy(CFG.updProxy);
+  const out = UPD_PROXIES_DEFAULT.slice();
+  if (cp) out.unshift({ id: 'custom', name: '自定义', full: '自定义代理', prefix: cp });
+  return out;
+}
+
+/** 根据用户首选线路排序后的代理表。 */
+function updOrderedProxies() {
+  const list = updProxyList();
+  const pref = String(CFG.updLine || 'ghproxy');
+  return list.slice().sort((a, b) => (b.id === pref ? 1 : 0) - (a.id === pref ? 1 : 0));
+}
+
+/** 把原始 GitHub URL 套上代理前缀（若已是代理或非 github 地址则原样返回）。 */
+function updWrapProxy(rawUrl, prefix) {
+  const u = String(rawUrl || '').trim();
+  if (!u || !prefix) return u;
+  return prefix + u;
+}
+
+/** 识别某条检查地址走的是哪个代理/源，用于提示文案。 */
+function updViaLabel(url) {
+  const u = String(url || '');
+  const cp = updNormalizeProxy(CFG.updProxy);
+  if (cp && u.indexOf(cp) === 0) return '自定义代理';
+  if (u.indexOf('https://gh-proxy.com/') === 0) return 'gh-proxy 代理';
+  if (u.indexOf('https://ghproxy.net/') === 0) return 'ghproxy.net 代理';
+  if (u.indexOf('https://github.akams.cn/') === 0) return 'akams 代理';
+  if (u.indexOf('https://cdn.jsdelivr.net/') === 0) return 'jsDelivr CDN';
+  return 'GitHub 直连';
+}
+
+/** 生成本次检查更新的候选清单 URL 列表（去重，按首选代理排前）。 */
+function updManifestUrls() {
+  const t = Date.now();
+  const out = [];
+  const seen = {};
+  const push = (u) => {
+    if (!u || seen[u]) return;
+    seen[u] = 1;
+    out.push(u);
+  };
+  const ordered = updOrderedProxies();
+  ordered.forEach((p) => {
+    if (p.id === 'direct') return;
+    push(updWrapProxy(GH_MANIFEST_RAW + '?t=' + t, p.prefix));
+  });
+  push(GH_MANIFEST_CDN + '?t=' + t);
+  push(GH_MANIFEST_RAW + '?t=' + t);
+  return out;
+}
+
+const UPD_STABLE = [GH_MANIFEST_RAW];
 const UPD_STABLE_IOS = [];
 const UPD_STABLE_HARMONY = [];
-/* 测试版清单（2026-11-07）：**不挂在任何页面上**，路径也不在公开页面、
-   历史列表、正式版清单里出现 —— 只有测试版 App 自己知道这个地址。
-   发版时正式版和测试版一起传上去，公开那一面看不到它。
-
-   🔴 测试版必须**先看这一条**，取不到（还没发过测试版 / 地址被墙）再退回
-      正式版清单。反过来的话，正在试的测试版会被正式版按回去，
-      用户手上那个包第二天就自己变回正式版了。
-   🔴 退回正式版清单是**兜底**，不是常态：正式版的 code 是发版那一刻重新
-      打的、比测试版大，所以真退回去了会提示「有新版本」并装成正式版 ——
-      比永远停在旧测试版强，但只该在测试版清单整个消失时发生。 */
 const UPD_BETA = [];
 const UPD_SRC = (APP_CHANNEL === 'beta' && !IOS && !HARMONY
   ? UPD_BETA : []
@@ -21897,7 +21965,7 @@ const UPD_ALT_DELAY_MS = 1200;
  *  不该打两遍网络。 */
 const UPD_MEMO_SEC = 30;
 
-let updMemo = null;        // { at, info } 上一次成功的结果
+let updMemo = null;        // { at, info, via } 上一次成功的结果
 let updInflight = null;    // 正在查的那一次（手动点会跟着它等，不开第二条）
 
 /** 用来回答「这台设备到底有没有网」的探测地址。
@@ -22019,20 +22087,40 @@ async function fetchOne(base, ms) {
  *     （dpdns 只有兜底时才更新），拿错会被判成「有新版本」或「已是最新」。
  */
 async function fetchManifest() {
-  const rest = UPD_SRC.slice(1);
-  if (!rest.length) return fetchOne(UPD_SRC[0], UPD_MAIN_MS);
-  // 主源成功就把备源按住不发 —— 备源里那两个国内基本连不上，
-  // 每次开 App 都白打两条请求，除了耗用户的流量没有任何意义。
-  let stop = false;
-  const alts = (async () => {
-    await new Promise((r) => setTimeout(r, UPD_ALT_DELAY_MS));
-    if (stop) return [];
-    return Promise.all(rest.map((b) => fetchOne(b, UPD_ALT_MS)));
-  })();
-  const f = await fetchOne(UPD_SRC[0], UPD_MAIN_MS);
-  if (f.ok) { stop = true; alts.catch(() => {}); return f; }
-  const rs = await alts;
-  return rs.filter((x) => x && x.ok)[0] || f;
+  const urls = updManifestUrls();
+  const u = nativeUpd();
+  // APK 内优先走原生 HttpURLConnection 依次尝试代理列表（绕开 WebView CORS 限制）
+  if (u && typeof u.checkStart === 'function' && typeof u.checkState === 'function') {
+    const start = u.checkStart(urls, 6000);
+    if (start && start.ok && start.id) {
+      const deadline = Date.now() + 26000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 180));
+        const st = u.checkState(start.id);
+        if (!st || !st.ok) break;
+        if (!st.done) continue;
+        if (st.success && st.body) {
+          try {
+            const j = JSON.parse(String(st.body));
+            if (j && typeof j === 'object' && j.version) {
+              return { ok: true, info: j, via: updViaLabel(st.url) };
+            }
+          } catch (e) { /* 继续退回 JS fetch */ }
+          break;
+        }
+        return { ok: false, kind: st.kind || 'net', error: st.error || '连不上更新服务器' };
+      }
+      return { ok: false, kind: 'timeout', error: '更新服务器响应太慢，稍后再试' };
+    }
+  }
+  // 浏览器或旧壳兜底：依次 fetch
+  let last = { ok: false, kind: 'net', error: '连不上更新服务器' };
+  for (let i = 0; i < urls.length; i += 1) {
+    const f = await fetchOne(urls[i], i === 0 ? UPD_MAIN_MS : UPD_ALT_MS);
+    if (f && f.ok) return { ok: true, info: f.info, via: updViaLabel(urls[i]) };
+    if (f) last = f;
+  }
+  return last;
 }
 
 /** 手上的版本比清单新吗。code 是整数，优先信它；老格式退回比版本号字符串。 */
@@ -22107,7 +22195,7 @@ async function checkUpdate(manual) {
   // 30 秒内刚查过：自动检查直接用上次的结果，不再打一遍网络。
   if (!manual && updMemo &&
       (Math.floor(Date.now() / 1000) - updMemo.at) < UPD_MEMO_SEC) {
-    return { ok: true, newer: updNewer(updMemo.info), info: updMemo.info };
+    return { ok: true, newer: updNewer(updMemo.info), info: updMemo.info, via: updMemo.via || '' };
   }
 
   const run = (async () => {
@@ -22127,23 +22215,24 @@ async function checkUpdate(manual) {
       return { ok: false, error: updWhy(r, net) };
     }
     const info = r.info;
+    const via = r.via || '';
     CFG.updLast = Math.floor(Date.now() / 1000);
     store.set(KEY.settings, CFG);
-    updMemo = { at: CFG.updLast, info: info };
+    updMemo = { at: CFG.updLast, info: info, via: via };
 
     const newer = updNewer(info);
     if (!newer) {
       if (manual) renderMe();
-      return { ok: true, newer: false, info };
+      return { ok: true, newer: false, info, via };
     }
     // 自动检查时，用户点过「以后再说」的那个版本不再自己弹；
     // 手动点「检查更新」还是弹 —— 那是他自己要看。
     if (!manual && CFG.updSkip === updKey(info)) {
-      return { ok: true, newer: true, info, skipped: true };
+      return { ok: true, newer: true, info, via, skipped: true };
     }
     // 手动点的时候必须当场换掉面板（他就是来看这个的），自动的则排队。
     showUpdateSheet(info, !!manual);
-    return { ok: true, newer: true, info };
+    return { ok: true, newer: true, info, via };
   })();
 
   updInflight = run;
@@ -22214,30 +22303,43 @@ function nativeUpd() {
  * 但「先走」不等于「只能走」：8 秒没字节就换下一条，弹层里也能手动换。
  * 记住用户手动选的那条 —— 他按过一次「换线路」，下次不该再按第二次。
  */
-const UPD_LINES = [
-  { id: 'cn', name: '国内线路', of: (info) => info.apk_cn },
-  { id: 'main', name: '主站', of: (info) => info.apk },
-];
-
-/** 当前该用哪条线路。没选过 / 存的值不认识 ⇒ 国内线路（用户定的默认）。 */
+/** 当前该用哪条下载线路。没选过 / 存的值不认识 ⇒ gh-proxy 代理。 */
 function updLineId() {
+  const list = updProxyList();
   const v = String(CFG.updLine || '');
-  return UPD_LINES.some((l) => l.id === v) ? v : 'cn';
+  return list.some((l) => l.id === v) ? v : 'ghproxy';
 }
 
-/** 排好的线路：**选过的那条在最前**，其余按 UPD_LINES 顺序兜底。
- *  空地址和重复地址都在这里剔掉 —— 清单里 `apk_cn` 缺了是常事（老格式）。 */
+/** 从清单提取原始 GitHub Release APK 下载地址（若 `apk` 已带代理前缀则自动还原）。 */
+function updRawGithubApk(info) {
+  const cand = [info && info.apk, info && info.apk_cn];
+  for (let i = 0; i < cand.length; i += 1) {
+    const s = String(cand[i] || '').trim();
+    const idx = s.indexOf('https://github.com/');
+    if (idx >= 0) return s.slice(idx);
+  }
+  return '';
+}
+
+/** 排好的下载线路：首选代理排最前，后面自动跟上其他代理与 GitHub 直连兜底。 */
 function updLines(info) {
-  const first = updLineId();
-  const arr = UPD_LINES.slice().sort(
-    (a, b) => (b.id === first ? 1 : 0) - (a.id === first ? 1 : 0));
+  const ghUrl = updRawGithubApk(info);
+  const ordered = updOrderedProxies();
   const out = [], seen = {};
-  arr.forEach((l) => {
-    const u = l.of(info);
-    if (typeof u !== 'string' || !/^https?:\/\//.test(u) || seen[u]) return;
+  const add = (id, name, url) => {
+    const u = String(url || '').trim();
+    if (!/^https?:\/\//.test(u) || seen[u]) return;
     seen[u] = 1;
-    out.push({ id: l.id, name: l.name, url: u });
-  });
+    out.push({ id: id, name: name, url: u });
+  };
+  if (ghUrl) {
+    ordered.forEach((p) => {
+      add(p.id, p.full, updWrapProxy(ghUrl, p.prefix));
+    });
+  }
+  // 额外保留清单里指定的自定义地址（若不与上面重复）
+  if (info && info.apk_cn) add('cn', '国内镜像', info.apk_cn);
+  if (info && info.apk) add('main', '原始地址', info.apk);
   return out;
 }
 
@@ -22246,10 +22348,10 @@ function updUrls(info) {
   return updLines(info).map((l) => l.url);
 }
 
-/** 下载到本机的文件名。只用 ASCII —— 中文名在有些 ROM 的下载目录里会变乱码。 */
+/** 下载到本机的文件名。只用 ASCII，并与 UpdateDownloader.cleanParts 前缀一致。 */
 function updName(info) {
   const v = updKey(info).replace(/[^0-9A-Za-z._-]/g, '');
-  return 'hangyuantong-' + (v || 'new') + '.apk';
+  return 'nanshitong-' + (v || 'new') + '.apk';
 }
 
 /** DownloadManager 的失败原因码。不翻译的话界面上就是一句「错误码 1008」。 */
@@ -22371,8 +22473,9 @@ function updLinePaint(info) {
 function updSwitchLine(info) {
   const lines = updLines(info);
   if (lines.length < 2) return;
-  const cur = (updDl && updDl.lines[updDl.i]) ? updDl.lines[updDl.i].id : lines[0].id;
-  const next = lines.filter((l) => l.id !== cur)[0];
+  const curId = (updDl && updDl.lines[updDl.i]) ? updDl.lines[updDl.i].id : lines[0].id;
+  const idx = lines.findIndex((l) => l.id === curId);
+  const next = lines[(idx + 1) % lines.length];
   if (!next) return;
   const u = nativeUpd();
   if (updDl) {
@@ -22620,9 +22723,9 @@ function updAction(info) {
     return;
   }
   if (updStart(info)) { updPaint(info); return; }
-  // 网页版 / 没有原生下载能力：老办法，交给系统浏览器
-  const url = info.apk_cn || info.apk || info.page || '';
-  if (!url) {
+  // 网页版 / 没有原生下载能力：老办法，交给系统浏览器（优先走当前代理线路）
+  const firstUrl = updUrls(info)[0] || info.apk_cn || info.apk || info.page || '';
+  if (!firstUrl) {
     const tip = $('updTip');
     if (tip) {
       tip.classList.add('bad');
@@ -22630,11 +22733,11 @@ function updAction(info) {
     }
     return;
   }
-  if (!openExternal(url)) {
+  if (!openExternal(firstUrl)) {
     const tip = $('updTip');
     if (tip) {
       tip.classList.add('bad');
-      tip.textContent = '没能打开浏览器，请手动访问：' + url;
+      tip.textContent = '没能打开浏览器，请手动访问：' + firstUrl;
     }
   }
 }
@@ -22668,8 +22771,12 @@ function updResume(info) {
 function showUpdateSheet(info, force) {
   if (!force && !$('sheetMask').hidden) { updPending = info; return; }
   updPending = null;
-  const notes = (Array.isArray(info.notes) ? info.notes : [])
-    .filter((x) => typeof x === 'string' && x.trim());
+  const rawNotes = Array.isArray(info.notes)
+    ? info.notes
+    : (typeof info.notes === 'string' ? info.notes.split(/\r?\n/) : []);
+  const notes = rawNotes
+    .map((x) => String(x || '').trim())
+    .filter(Boolean);
   const size = fmtBytes(info.size);
   $('sheetBody').innerHTML =
     '<div class="sh-title">发现新版本 ' + esc(updLabel(info)) + '</div>' +
@@ -27640,10 +27747,13 @@ function openWiki(url) {
   }
 }
 
-/** 「我的 → 检查更新」：开关 + 频率 + 立即检查，一屏放完。 */
+/** 「我的 → 检查更新」：开关 + 频率 + GitHub 代理线路 + 立即检查。 */
 function openUpdateSheet() {
   const on = CFG.updOn !== false;
   const freq = UPD_FREQ_SEC[CFG.updFreq] === undefined ? 'daily' : CFG.updFreq;
+  const curLine = updLineId();
+  const proxyChips = UPD_PROXIES_DEFAULT.concat([{ id: 'custom', name: '自定义', full: '自定义代理' }]);
+  const customMode = curLine === 'custom' || !!updNormalizeProxy(CFG.updProxy);
   $('sheetBody').innerHTML =
     '<div class="sh-title">检查更新</div>' +
     '<div class="sh-sub">当前版本 v' + esc(APP_VERSION) + ' · ' + updAgo(CFG.updLast) + '</div>' +
@@ -27655,16 +27765,23 @@ function openUpdateSheet() {
       '</div>' +
     '</div>' +
     '<div id="updFreqBox"' + (on ? '' : ' hidden') + '>' +
-      // 🔴 这里**不要**写「下次 15:40」—— 那是「后台运行」那一张的间隔行。
-      //    2026-11-14 改文案时把那段连同 `st.cxNext` 一起粘进来了，
-      //    `st` 在检查更新里根本不存在 ⇒ 一点就 ReferenceError，整张弹层打不开，
-      //    而页面其余部分照常（所以肉眼看着只是「点了没反应」）。
-      '<div class="setlabel">间隔</div>' +
+      '<div class="setlabel">检查频率</div>' +
       '<div class="seg flat" id="updSeg">' +
         UPD_FREQ_LIST.map((k) =>
           '<button class="seg-btn' + (k === freq ? ' on' : '') + '" data-freq="' + k + '">' +
           UPD_FREQ_CN[k] + '</button>').join('') +
       '</div>' +
+    '</div>' +
+    '<div class="setlabel">GitHub 代理线路（失败会自动切换）</div>' +
+    '<div class="upd-proxies" id="updProxySeg">' +
+      proxyChips.map((p) =>
+        '<button class="upd-px' + (p.id === curLine ? ' on' : '') + '" data-px="' + p.id + '">' +
+        esc(p.name) + '</button>').join('') +
+    '</div>' +
+    '<div class="upd-pxbox" id="updPxBox"' + (customMode ? '' : ' hidden') + '>' +
+      '<input class="upd-pxin" id="updPxIn" type="url" autocomplete="off" autocapitalize="off" ' +
+      'spellcheck="false" placeholder="https://你的代理域名/" value="' + escAttr(CFG.updProxy || '') + '">' +
+      '<button class="btn" id="updPxSave">保存</button>' +
     '</div>' +
     '<div class="sheetbtns"><button class="btn primary" id="updNow">立即检查</button></div>' +
     '<p class="tip note" id="updTip"></p>';
@@ -27673,7 +27790,7 @@ function openUpdateSheet() {
   $('updSw').addEventListener('click', () => {
     CFG.updOn = !(CFG.updOn !== false);
     store.set(KEY.settings, CFG);
-    openUpdateSheet();                 // 重画：频率那一块要跟着显示/隐藏
+    openUpdateSheet();
   });
 
   $('updSeg').querySelectorAll('.seg-btn').forEach((b) => {
@@ -27686,24 +27803,62 @@ function openUpdateSheet() {
     });
   });
 
+  $('updProxySeg').querySelectorAll('.upd-px').forEach((b) => {
+    b.addEventListener('click', () => {
+      const id = b.dataset.px;
+      if (id === 'custom') {
+        $('updPxBox').hidden = false;
+        $('updProxySeg').querySelectorAll('.upd-px').forEach((x) => {
+          x.classList.toggle('on', x.dataset.px === 'custom');
+        });
+        if ($('updPxIn')) $('updPxIn').focus();
+        return;
+      }
+      CFG.updLine = id;
+      store.set(KEY.settings, CFG);
+      $('updProxySeg').querySelectorAll('.upd-px').forEach((x) => {
+        x.classList.toggle('on', x.dataset.px === id);
+      });
+      if (!updNormalizeProxy(CFG.updProxy)) $('updPxBox').hidden = true;
+    });
+  });
+
+  $('updPxSave').addEventListener('click', () => {
+    const raw = $('updPxIn') ? $('updPxIn').value.trim() : '';
+    const tip = $('updTip');
+    if (!raw) {
+      CFG.updProxy = '';
+      if (CFG.updLine === 'custom') CFG.updLine = 'ghproxy';
+      store.set(KEY.settings, CFG);
+      openUpdateSheet();
+      return;
+    }
+    const norm = updNormalizeProxy(raw);
+    if (!norm) {
+      if (tip) {
+        tip.classList.add('bad');
+        tip.textContent = '请输入以 http:// 或 https:// 开头的代理地址';
+      }
+      return;
+    }
+    CFG.updProxy = norm;
+    CFG.updLine = 'custom';
+    store.set(KEY.settings, CFG);
+    openUpdateSheet();
+    const tip2 = $('updTip');
+    if (tip2) {
+      tip2.classList.remove('bad');
+      tip2.textContent = '已保存自定义代理：' + norm;
+    }
+  });
+
   $('updNow').addEventListener('click', async () => {
     const btn = $('updNow');
     if (btn.disabled) return;
-    // 就地变成「正在检查…」，不关弹层：关掉再弹一个 toast 会压在按钮上，
-    // 而且万一网络慢，用户会以为点了没反应。
     btn.disabled = true;
     btn.textContent = '正在检查…';
     $('updTip').textContent = '';
     const r = await checkUpdate(true).catch(() => ({ ok: false, error: '更新服务暂时不可用' }));
-    // 这里原来有一句 `if (r.busy) return;` —— 那意味着「正在查」时点一下，
-    // 按钮永远停在「正在检查…」（不再有人把它改回来）。现在 checkUpdate
-    // 不会再回 busy（它跟着已有的那次一起等），这条分支也就不需要了。
-    // 🔴 唯一的「收工」条件是**弹层真的换掉了**（按钮不在了）。
-    //    以前这里是 `if (r.ok && r.newer) return;` —— 2026-11-13 v18 用户报
-    //    「点了没结果」：被「以后再说」静音的那次结果也是 ok && newer，
-    //    弹层却没换，`return` 一走按钮就永远转下去。
-    //    现在「有新版就当场弹」由 checkUpdate 负责（见那里的注释），
-    //    这里只负责另一件事：**按钮必须有个下场**。
     const b2 = $('updNow');
     if (!b2) return;
     b2.disabled = false;
@@ -27714,13 +27869,12 @@ function openUpdateSheet() {
       tip.textContent = '检查失败：' + r.error;
       tip.classList.add('bad');
     } else if (r.newer) {
-      // 走到这里说明面板没换成功。别写成「已是最新」——那是假话。
       tip.classList.remove('bad');
       tip.textContent = '有新版本，再点一次';
     } else {
       tip.classList.remove('bad');
-      tip.textContent = '已经是最新版本 v' + MYVER + ' · ' + updAgo(CFG.updLast);
-      // 顺手把顶部那行「上次检查」也刷新一下
+      tip.textContent = '已经是最新版本 v' + MYVER + ' · ' + updAgo(CFG.updLast)
+        + (r.via ? '（' + r.via + '）' : '');
       const sub = document.querySelector('.sh-sub');
       if (sub) sub.textContent = '当前版本 v' + MYVER + ' · ' + updAgo(CFG.updLast);
     }

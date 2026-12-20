@@ -1,6 +1,7 @@
 /* 南师通 · 南阳师范学院（NYNU）数据适配层
    ------------------------------------------------------------------
    基于开源项目「航院通」（MIT License, Copyright (c) 2026 Hobson）改造。
+   当前维护开发者：niaoxin（https://github.com/niaoxin/nynu-app）
    已根据南阳师范学院青果教务（KINGOSOFT，G_SCHOOL_CODE=10481，charset=GBK）
    实测页面结构完成个人课表解析与查询链路适配。
 
