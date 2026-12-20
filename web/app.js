@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.10';
-const APP_CODE = 11;
+const APP_VERSION = '0.1.11';
+const APP_CODE = 12;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -3630,6 +3630,7 @@ function switchTab(name) {
   if (name !== 'wash') xlPollStop();
   // 场地预约：第一次进这一页才去读（别在启动时打人家的服务器）。
   // 跨过零点的话 hvEnter 自己会重拉，因为「今天」翻页了。
+  if (name === 'rooms') return switchTab('schedule');
   if (name === 'venue' || name === 'wiki' || name === 'school' || name === 'notice') return switchTab('campus');
   // 🔴 子页可能套两层（学校应用 → 它的列表页 / 请假页），要一路上溯到 tab 为止。
   //    只取一层的话，`schlist`、`leave` 的父级是 `school`，而 `school` 本身
@@ -5192,24 +5193,8 @@ function renderGutter(refDate) {
  *     一辈子只跑第一次（`ROOM.autoTried`），这里不自己发请求的话，
  *     用户会看到上一个条件的旧结果。
  */
-function openRoomsAt(dateKey, period0) {
-  if (!DATA || !DATA.profile || !DATA.profile.studentId) {
-    // 还没绑教务：空教室页自己会说清「要先绑定」，把人送过去比什么都不做好。
-    switchTab('rooms');
-    return;
-  }
-  roomInit();
-  ROOM.date = dateKey;
-  const p1 = Math.max(1, period0 + 1);
-  // 归到这一大节的起点：1,2 → 1；3,4 → 3 ……（节数不够时也不会越界）
-  ROOM.bs = [p1 - ((p1 - 1) % 2)];
-  ROOM.mode = 'all';
-  ROOM.stage = '';
-  ROOM.err = '';
-  ROOM.tok++;
-  ROOM.autoTried = true;        // 免得 switchTab 里再自动查一遍（会重复发请求）
-  switchTab('rooms');
-  queryRooms().then(() => { loadRoomOptions(); });
+function openRoomsAt() {
+  // 南师通：已移除空教室查询
 }
 
 /** 长按课表里的**空白格子**加课。
@@ -5267,15 +5252,8 @@ function bindCellPress(grid, week, ws) {
   /* 抬手：计时器还在 = 没到 520ms ⇒ 这是一次**短按**，去看这一节的空教室。
      🔴 判「长按有没有触发」看 `timer`，不看时间差：长按分支里已经把 timer
         清零并弹了加课表单，这里再判一次时间差会在边界上重复触发。 */
-  const end = (fire) => {
-    const el = cell;
-    const shortPress = !!timer && !moved;
+  const end = () => {
     clear();
-    if (!el || !fire || !shortPress) return;
-    const d = Number(el.dataset.day);
-    const p = Number(el.dataset.p);
-    if (!(d >= 0) || !(p >= 0) || !ws) return;
-    openRoomsAt(ymd(addDays(ws, d)), p);
   };
 
   grid.addEventListener('touchstart', (e) => {
@@ -8270,7 +8248,7 @@ document.addEventListener('visibilitychange', () => {
 /* 空教室和校历是课表页的「子页」（底部固定 5 个 tab 之后收进来的）。
    进出都走 switchTab —— 不要自己改 hidden，否则 CUR_PAGE、底部高亮、
    系统返回键三处会互相打架。 */
-$('wkRooms').addEventListener('click', () => switchTab('rooms'));
+if ($('wkRooms')) $('wkRooms').addEventListener('click', () => switchTab('schedule'));
 $('calBack').addEventListener('click', () => switchTab('schedule'));
 // 数据台（0.49.0 v4）：入口挂在「我的」标题右边，只有测试版露出。
 // 2026-11-13 起它的接线也在那边（`stats.js` 的 statsWire）—— 那几颗元素
