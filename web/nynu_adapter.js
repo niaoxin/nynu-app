@@ -172,7 +172,11 @@
 
   function httpReq(method, url, body, referer) {
     if (window.NativeApi && typeof window.NativeApi.httpRaw === 'function') {
-      return window.NativeApi.httpRaw(method, url, body || '', referer || '');
+      // pfHttp 第 4 个参数是 headers 对象（不是 referer 字符串）！
+      // 传字符串会被 JSON.stringify 成纯字符串，导致 applyHeaders 静默丢弃 Referer，
+      // 青果 wsxk.xskcb10319.jsp 校验不到 Referer 会拒绝返回课表表格。
+      var headers = referer ? { Referer: referer } : null;
+      return window.NativeApi.httpRaw(method, url, body || '', headers);
     }
     return Promise.reject(new Error('当前环境不支持原生 HTTP 请求'));
   }
@@ -562,6 +566,14 @@
     }
 
     var hidden = parseHiddenParams(menuRes.body);
+    // 兜底：若 hidden input 为空，从 <option value="2026-0" selected> 中读取当前学年学期
+    if (!hidden.xn || hidden.xq === '') {
+      var optM = /<option[^>]*value=["']?(\d{4})-(\d+)["']?[^>]*selected/i.exec(String(menuRes.body || ''));
+      if (optM) {
+        if (!hidden.xn) hidden.xn = optM[1];
+        if (hidden.xq === '') hidden.xq = optM[2];
+      }
+    }
     var xh = hidden.xh || meta.internalXh || '';
     var xn = xnOverride || hidden.xn || meta.xn || String(new Date().getFullYear());
     var xq = (xqOverride !== undefined && xqOverride !== '') ? String(xqOverride) : (hidden.xq !== '' ? hidden.xq : (meta.xq || '0'));
@@ -590,7 +602,22 @@
       throw eAuth2;
     }
 
-    var parsed = parseTimetable(gridRes.body);
+    var parsed;
+    try {
+      parsed = parseTimetable(gridRes.body);
+    } catch (pe) {
+      var snippet = stripTags(
+        String(gridRes.body || '')
+          .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+          .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      ).replace(/\d{6,}/g, '***').slice(0, 120);
+      var err = new Error(
+        ((pe && pe.message) || String(pe)) + ' ' + diagTag(gridRes, 'grid') +
+        ' [xn=' + xn + ',xq=' + xq + ',hasXh=' + (xh ? 1 : 0) + ']' +
+        (snippet ? ' 摘要：' + snippet : '')
+      );
+      throw err;
+    }
     saveMeta({
       xn: parsed.xn || xn,
       xq: parsed.xq || xq,

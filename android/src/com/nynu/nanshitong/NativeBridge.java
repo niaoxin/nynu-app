@@ -318,14 +318,14 @@ public class NativeBridge {
     }
 
     /** 仅对南阳师范学院域读取 WebView CookieManager 的真实 Cookie，供原生 HttpURLConnection 直接携带。 */
-    private static String webCookieFor(String url) {
+    private String webCookieFor(String url) {
         if (url == null || url.isEmpty()) return null;
         try {
             String host = new URL(url).getHost();
             if (host == null) return null;
             String low = host.toLowerCase(java.util.Locale.ROOT);
             if (!low.equals("nynu.edu.cn") && !low.endsWith(".nynu.edu.cn")) return null;
-            return CookieManager.getInstance().getCookie(url);
+            return webCookiesOnMain(url);
         } catch (Throwable ignored) {
             return null;
         }
