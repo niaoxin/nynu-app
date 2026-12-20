@@ -105,6 +105,7 @@
       '/api/v1/payment/arguments': 1,
     };
     if (exact[route]) return true;
+    if (/^\/api\/v1\/devices\/[A-Za-z0-9_-]{1,80}$/.test(route)) return true;
     if (/^\/api\/v1\/orders\/[A-Za-z0-9]{1,80}\/(detail|cancel)$/.test(route)) return true;
     if (/^\/api\/v1\/app\/orders\/[A-Za-z0-9]{1,80}\/(detail|control\/start)$/.test(route)) return true;
     return false;
@@ -156,7 +157,7 @@
     var ver = 'Android';
     var m = String(navigator.userAgent || '').match(/Android\s+([0-9.]+)/i);
     if (m) ver = 'Android ' + m[1];
-    return 'NanShiTong/0.1.19 (' + ver + ')';
+    return 'NanShiTong/0.1.20 (' + ver + ')';
   }
   function loginHeaders(clientId) {
     return {
@@ -454,11 +455,20 @@
     }
     var oid = scan.orderId ? String(scan.orderId) : '';
     if (oid === '0' || oid === 'null') oid = '';
-    // 递归提取服务端返回的真实剩余时间（兼容别人订单在洗时的常见字段名）
-    function extractRemainSeconds(a, b) {
-      var bags = [a, b, a && a.order, b && b.order, a && a.workInfo, b && b.workInfo, a && a.deviceStatus, b && b.deviceStatus];
+    // 当机器洗衣中且前面接口未给剩余时间时，补查 GET /api/v1/devices/{deviceId}（只读）
+    var devDetail = null;
+    if (Number(scan.status) === 1 && !extractRemainSeconds(scan, info)) {
+      try {
+        var devRoot = await apiReq('/api/v1/devices/' + encodeURIComponent(id), 'GET', null, h);
+        if (devRoot && devRoot.data && typeof devRoot.data === 'object') devDetail = devRoot.data;
+      } catch (e) {}
+    }
+
+    // 递归提取服务端返回的真实剩余时间（兼容别人订单在洗时的常见字段名及文案）
+    function extractRemainSeconds(a, b, c) {
+      var bags = [a, b, c, a && a.order, b && b.order, c && c.order, a && a.workInfo, b && b.workInfo, c && c.workInfo, a && a.deviceStatus, b && b.deviceStatus, c && c.deviceStatus, c && c.result, c && c.device];
       var secKeys = ['remainTime', 'remainingTime', 'leftTime', 'surplusTime', 'timeLeft', 'countdown', 'countDown', 'workRemainTime', 'residueTime', 'overplusTime'];
-      var endKeys = ['endTime', 'expectEndTime', 'estimateEndTime', 'estimatedEndTime', 'finishTime', 'stopTime', 'predictEndTime', 'planEndTime'];
+      var endKeys = ['endTime', 'expectEndTime', 'estimateEndTime', 'estimatedEndTime', 'finishTime', 'stopTime', 'predictEndTime', 'planEndTime', 'orderEndTime', 'expectFinishTime'];
       var i, k, bag, v;
       for (i = 0; i < bags.length; i++) {
         bag = bags[i];
@@ -479,17 +489,30 @@
             return Math.floor((et - Date.now()) / 1000);
           }
         }
+        // 解析状态提示文案中的时间（如 reason / listMsg: "预计剩余 25 分钟"）
+        var txts = [bag.reason, bag.listMsg, bag.statusDesc, bag.statusText, bag.msg];
+        for (k = 0; k < txts.length; k++) {
+          var t = String(txts[k] || '');
+          if (!t) continue;
+          var mm = t.match(/(?:剩余|还剩|大约|预计)[^0-9]{0,6}(\d{1,3})\s*分/);
+          if (mm) return Number(mm[1]) * 60;
+          var hm = t.match(/(?:剩余|还剩)[^0-9]{0,6}(\d{1,2})\s*(?:小时|时)\s*(\d{1,2})\s*分/);
+          if (hm) return Number(hm[1]) * 3600 + Number(hm[2]) * 60;
+        }
       }
       return null;
     }
-    var remSec = extractRemainSeconds(scan, info);
+    var remSec = extractRemainSeconds(scan, info, devDetail);
     var safeKeys = [];
     if (Number(scan.status) === 1 && remSec === null) {
       try {
-        var filterKey = function (x) { return !/token|phone|mobile|user|openid|orderid|qr|secret/i.test(x); };
-        safeKeys = Object.keys(scan).filter(filterKey).map(function (x) { return 's:' + x; })
-          .concat(Object.keys(info).filter(function (x) { return filterKey(x) && x !== 'deviceWashModel'; }).map(function (x) { return 'i:' + x; }))
-          .slice(0, 24);
+        var filterKey = function (x) { return !/token|phone|mobile|user|openid|orderid|qr|secret|mac/i.test(x); };
+        var dKeys = devDetail ? Object.keys(devDetail).filter(filterKey).map(function (x) { return 'd:' + x; }) : [];
+        var iKeysTail = Object.keys(info).filter(function (x) { return filterKey(x) && x !== 'deviceWashModel' && /^[n-z]/i.test(x); }).map(function (x) { return 'i:' + x; });
+        var hints = [];
+        if (scan.reason) hints.push('reason=' + String(scan.reason).slice(0, 30));
+        if (info.listMsg) hints.push('listMsg=' + String(info.listMsg).slice(0, 30));
+        safeKeys = hints.concat(dKeys.slice(0, 20)).concat(iKeysTail.slice(0, 20));
       } catch (e) {}
     }
     var snap = {
