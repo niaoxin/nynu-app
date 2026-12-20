@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.8';
-const APP_CODE = 9;
+const APP_VERSION = '0.1.9';
+const APP_CODE = 10;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -12841,25 +12841,15 @@ function accRows() {
   // 完美校园（v15）：2026-11-22 用户要求挪到**最后一行**，理由见下面那处 push。
 
 
-  // 慧生活：两个账号，各自独立
+  // 南师通：已移除「慧生活 · 积分」账号行（仅保留接水与余额所需的设备账号）
   const wtDev = (WT.accounts && WT.accounts.device) || null;
-  const wtSco = (WT.accounts && WT.accounts.score) || null;
-  const wtKnown = wtStateAt > 0 || !!wtDev || !!wtSco;
+  const wtKnown = wtStateAt > 0 || !!wtDev;
   rows.push({
     id: 'wt-device', k: '慧生活 · 设备',
     on: !!wtDev,
     text: wtDev ? wtMaskPhone(wtDev.phone || '') + ' · 已登录'
                 : (wtKnown ? '还没登录 · 接水、余额要用它' : '还没查过'),
     act: wtDev ? '退出' : '登录',
-  });
-  // 财务处那行整行也能点（2026-11-16）：用户在那儿看到「已连接」，下一步
-  // 想看的是欠费和用电明细，不是另一个「断开」按钮。按钮仍然只管断开。
-  rows.push({
-    id: 'wt-score', k: '慧生活 · 积分',
-    on: !!wtSco,
-    text: wtSco ? wtMaskPhone(wtSco.phone || '') + ' · 已登录'
-                : (wtKnown ? '还没登录 · 积分、签到要用它' : '还没查过'),
-    act: wtSco ? '退出' : '登录',
   });
 
   // 笑联洗衣（2026-11-29 用户：「把这个账号也加进账号管理」）。
@@ -13188,12 +13178,8 @@ async function wxCardLoad(force) {
 
 if ($('mcWater')) {
   $('mcWater').addEventListener('click', () => {
-    // 还没登慧生活 → 直接把登录卡滚到眼前（那一块里写着去哪登）；
-    // 登了就把「消费记录」那一行滚过来 —— 余额已经在这张卡上了，
-    // 点开的下一步永远是「这个月花了多少」，不是再看一眼同一个数。
-    // 🔴 2026-11-17 模拟器上抓到的：没登录时这一下只做了 scrollIntoView，
-    //    可「还没登录慧生活」那张卡本来就在同一屏、滚不动 ⇒ 点了完全没反应，
-    //    而卡上写着「点开登录」。现在没登录时点和「去登录」是同一个动作。
+    const sub = $('nstWaterSub');
+    if (sub && sub.hidden && $('nstWaterBtn')) $('nstWaterBtn').click();
     const need = $('wtNeedLogin');
     if (need && !need.hidden) { $('wtGoLogin').click(); return; }
     const target = ($('waterOn') && !$('waterOn').hidden)
@@ -21412,7 +21398,42 @@ $('wtDevAdd').addEventListener('click', () => { wtAddDevStart(); });
 $('wtDevType').addEventListener('click', () => { wtAddDev(); });
 // 0.52.0 v7：碰一碰。机器上贴了我们写的贴纸时，贴一下就能到这台机器，
 // 不用扫码、不用输编号。
-$('wtDevNfc').addEventListener('click', () => { wtNfcOpen(); });
+if ($('wtDevNfc')) $('wtDevNfc').addEventListener('click', () => { wtNfcOpen(); });
+// 南师通：功能页三个一级大按键交互（饮水机二级开关 / 我的饮水机折叠 / 空调电量跳转微信小程序）
+if ($('nstWaterBtn')) {
+  $('nstWaterBtn').addEventListener('click', () => {
+    const sub = $('nstWaterSub');
+    const btn = $('nstWaterBtn');
+    const chev = $('nstWaterChev');
+    if (!sub) return;
+    const open = sub.hidden;
+    sub.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (chev) chev.classList.toggle('open', open);
+  });
+}
+if ($('nstDevOpen')) {
+  $('nstDevOpen').addEventListener('click', () => {
+    const box = $('nstDevBox');
+    const btn = $('nstDevOpen');
+    const chev = $('nstDevChev');
+    if (!box) return;
+    const open = box.hidden;
+    box.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (chev) chev.classList.toggle('open', open);
+  });
+}
+if ($('nstElecBtn')) {
+  $('nstElecBtn').addEventListener('click', () => {
+    const pkg = 'com.tencent.mm';
+    toast('南阳师范学院空调电量请在微信小程序内查询与充值', 3500);
+    if (window.Android && typeof window.Android.openApp === 'function') {
+      const r = String(window.Android.openApp(pkg) || '');
+      if (r === 'notinstalled') toast('手机上还没安装微信，请在微信小程序里查空调电量');
+    }
+  });
+}
 // 「已隐藏 N 台 · 恢复」：一次全恢复，不做二级页面（一共最多几十台）
 $('wtDevShow').addEventListener('click', async () => {
   const n = wtHiddenCount();
@@ -23713,7 +23734,7 @@ function wtDevMenu(row, anchor) {
     // 碰一碰（0.52.0 v7）：把贴纸写成这台机器。只在 APK 里有 —
     // 网页版没有 NFC，摆一颗点了只会说「用不了」的菜单项是骗人。
     // 位置在「移除」**上面**：下面那颗是不可撤销的那类操作。
-  ].concat(nfcApi() ? [{ id: 'write', name: '写一张卡' }] : []).concat([
+  ].concat([
     { id: 'remove', name: row.local ? '移除' : '在本机隐藏', danger: true },
   ]);
   wtPopShow(anchor,

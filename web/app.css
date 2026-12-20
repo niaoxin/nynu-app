@@ -5928,6 +5928,97 @@ html[data-theme="dark"] .lvwarn { background: rgba(255, 159, 10, .16); color: #f
    58px 高 = 20px 图标 + 4px 间距 + 18px 文字 + 上下 8px 内边距。
    🔴 不描边、不加半透明白底 —— 和上面那些卡用同一档「白卡 + 极淡投影」，
       否则这一排会像四个 tab 里的按钮。 */
+/* ---- 南师通：功能页三个一级大按键（饮水机 / 取快递 / 空调电量） ---- */
+.pair2.pair2-single {
+  grid-template-columns: 1fr;
+}
+.nst-biglist {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 var(--gap-card);
+}
+.nst-bigbtn {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--card);
+  color: var(--text);
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  box-shadow: 0 1px 2px rgba(16, 18, 23, .05);
+}
+.nst-bigbtn:active {
+  filter: brightness(.96);
+}
+.nst-bigico {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+}
+.nst-bigico svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.nst-ico-water { background: rgba(0, 122, 255, .12); color: #007AFF; }
+.nst-ico-parcel { background: rgba(255, 149, 0, .14); color: #FF9500; }
+.nst-ico-elec { background: rgba(52, 199, 89, .14); color: #34C759; }
+.nst-bigtxt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.nst-bigtxt b {
+  font-size: calc(17px*var(--fs-k,1));
+  font-weight: 650;
+  line-height: 1.25;
+}
+.nst-bigtxt i {
+  font-style: normal;
+  font-size: calc(13px*var(--fs-k,1));
+  color: var(--sub);
+  line-height: 1.3;
+}
+.nst-subpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: -2px;
+  padding-left: 4px;
+}
+.nst-needwrap {
+  margin: 0;
+}
+.nst-devin {
+  padding-top: 0;
+}
+.nst-devtools {
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}
+.cpchev.open {
+  transform: rotate(90deg);
+}
+.cpchev {
+  transition: transform .18s ease;
+}
+
 .cpchips {
   /* 🔴 2026-11-29 起是**四颗**（多一颗「洗衣房」）。改成 4 列而不是换行：
      功能页最缺的就是高度，两行 58px 会直接把接水那张卡挤出屏幕。 */
