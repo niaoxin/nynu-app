@@ -2083,6 +2083,78 @@ html[data-mat="1"] .seg-btn:active {
       差 1px 就截了。写死字号去凑宽度，换台手机就又不对。 */
 .g-block[data-par] .bt { padding-right: 12px; }
 
+/* ---- 南师通：按实际显示列数（5/6/7 列）放大课程块字号与行距 ----
+   周末没课自动隐藏后，5 列每格宽度增加约 40%，可以把「课程名 + 哪栋楼/教室 + 老师」
+   一次完整清晰展示出来，一眼能看清不用点开详情。 */
+.grid.cols-5 .g-block {
+  padding: 6px 5px 5px;
+  gap: 2px;
+}
+.grid.cols-5 .g-block .bn {
+  font-size: calc(12.5px*var(--fs-k,1));
+  font-weight: 650;
+  line-height: 1.28;
+  -webkit-line-clamp: 3;
+}
+.grid.cols-5 .g-block .br {
+  font-size: calc(11.5px*var(--fs-k,1));
+  font-weight: 500;
+  line-height: 1.28;
+  opacity: .95;
+  -webkit-line-clamp: 3;
+  margin-top: 2px;
+}
+.grid.cols-5 .g-block .bt {
+  font-size: calc(11px*var(--fs-k,1));
+  line-height: 1.25;
+  opacity: .88;
+  margin-top: 1px;
+}
+.grid.cols-5 .g-block[data-par]::after {
+  font-size: calc(9px*var(--fs-k,1));
+}
+.grid.cols-6 .g-block {
+  padding: 5px 4px 4px;
+  gap: 2px;
+}
+.grid.cols-6 .g-block .bn {
+  font-size: calc(11.5px*var(--fs-k,1));
+  font-weight: 650;
+  line-height: 1.28;
+}
+.grid.cols-6 .g-block .br {
+  font-size: calc(11px*var(--fs-k,1));
+  font-weight: 500;
+  line-height: 1.28;
+  opacity: .94;
+  -webkit-line-clamp: 3;
+  margin-top: 1px;
+}
+.grid.cols-6 .g-block .bt {
+  font-size: calc(10.5px*var(--fs-k,1));
+  line-height: 1.25;
+  opacity: .86;
+}
+.grid.cols-7 .g-block .br {
+  font-size: calc(10.5px*var(--fs-k,1));
+  font-weight: 500;
+  opacity: .92;
+  -webkit-line-clamp: 3;
+}
+.grid.cols-5 .g-block.tall .br,
+.grid.cols-6 .g-block.tall .br {
+  -webkit-line-clamp: 3;
+}
+.grid.cols-5 .g-block.tight .br,
+.grid.cols-6 .g-block.tight .br {
+  -webkit-line-clamp: 2;
+}
+/* 5/6 列宽敞模式下，只要不是单节格，尽量不要因为教室折了两行就强行藏掉老师 */
+.grid.cols-5 .g-block.tall .bt,
+.grid.cols-6 .g-block.tall .bt {
+  font-size: calc(10.5px*var(--fs-k,1));
+}
+
 /* 压到 8px 还放不下（四个字以上的名字）：折到第二行，别截成「李…」。
    限两行 —— 再多就会把格子撑破，那比截断更糟。
    同样用 line-clamp 不用 max-height：`2.3em` 是按行高 1.15 算的，

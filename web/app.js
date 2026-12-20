@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.3';
-const APP_CODE = 4;
+const APP_VERSION = '0.1.4';
+const APP_CODE = 5;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -2604,22 +2604,48 @@ function weekCourseCount(occ) {
  *  ⚠️ 返回值仍是「真实星期几」的数组，不是列号 —— 以后要是再想隐藏某天，
  *     记得 `cols[ci]` 才是星期几，`ci` 只是第几列。
  */
-function visibleDays() {
-  // 2026-12-03：多了用户开关（外观 → 显示 → 课表 → 周六周日）。
-  // 🔴 默认仍然 7 天全显示 —— 上面那段「很多人周日也有课」的理由还成立，
-  //    所以关掉必须是用户自己按的。按下的那一刻会告诉他这一周周末有几门课
-  //    （见 `#cuWeek` 的点击处理），别让他以为课丢了。
+function dayHasOcc(occ, d, units) {
+  if (!occ) return false;
+  for (let p = 0; p < units; p++) {
+    const arr = occ[d + ':' + p];
+    if (arr && arr.length) return true;
+  }
+  return false;
+}
+
+function visibleDays(occ, units, week, ws, tt) {
+  // 南师通：默认自动识别当前周的周六/周日 —— 有课（或考试）就显示，没课自动隐藏。
+  // 用户在「外观 → 显示 → 课表 → 周六周日」手动关闭（weekend === 0）时始终只显示周一到周五。
   const wk = (CFG.ui && CFG.ui.week) || {};
-  if (wk.weekend === 0) return [0, 1, 2, 3, 4];
-  return [0, 1, 2, 3, 4, 5, 6];
+  const cols = [0, 1, 2, 3, 4];
+  if (wk.weekend === 0) return cols;
+  if (!occ) return [0, 1, 2, 3, 4, 5, 6];
+  const u = units || (curTT().unitCount || 10);
+  const t = tt || times();
+  for (let d = 5; d <= 6; d++) {
+    let show = dayHasOcc(occ, d, u);
+    if (!show && week >= 1 && ws) {
+      const busy = new Set();
+      const mk = dayMarks(addDays(ws, d), t, u, busy);
+      if (mk && mk.bands && mk.bands.length) show = true;
+    }
+    if (show) cols.push(d);
+  }
+  return cols;
 }
 
 /** 这一周的周六周日各有几个课块。只给「关掉周末」那句提醒用。 */
 function weekendBlocks(week) {
   if (!(week >= 1)) return 0;
   const occ = occupancy(week, PAIR.on && !!PAIR.tt);
+  const units = (curTT().unitCount || 10);
   let n = 0;
-  for (let d = 5; d <= 6; d++) if (occ[d]) n += occ[d].length;
+  for (let d = 5; d <= 6; d++) {
+    for (let p = 0; p < units; p++) {
+      const arr = occ[d + ':' + p];
+      if (arr && arr.length) n += arr.length;
+    }
+  }
   return n;
 }
 
@@ -5547,11 +5573,10 @@ function buildWeekGrid(week) {
   // 显示哪几天。拿到的是**真实星期几**，不是列序号 ——
   // 跳过空的周末列之后，最后一列的 d 可能是 4（周五）也可能是 6（周日），
   // 拿列号当星期用会把课画到错误的列上。
-  const cols = visibleDays();
-  const days = cols.length;
-
   const units = (curTT().unitCount || 10);
   const tt = times();
+  const cols = visibleDays(occ, units, week, ws, tt);
+  const days = cols.length;
   const nowMin = nowMinute();
 
   const t0 = today0();
@@ -5559,7 +5584,7 @@ function buildWeekGrid(week) {
     ? Math.round((t0 - mondayOf(t0)) / 86400000) : -1;
 
   const grid = document.createElement('div');
-  grid.className = 'grid';
+  grid.className = 'grid cols-' + days;
   grid.style.setProperty('--days', days);
   grid.style.setProperty('--units', units);
   // 上午 / 下午 / 晚上之间留一道缝（见 dayBreaks）。模板写在这里而不是 CSS：
@@ -5707,8 +5732,9 @@ function buildWeekGrid(week) {
           const rl = roomList(main.room);
           rl.forEach((r) => {
             const two = rl.length > 1;
+            // 南师通：去掉多余的 `@` 前缀，腾出宽度让「教学楼名+房间号」完整显示。
             foot += '<div class="br' + (two ? ' br2' : '') + '">' +
-              (two ? '' : '@') + esc(two ? r.replace(/\s+/g, '') : r) + '</div>';
+              esc(two ? r.replace(/\s+/g, '') : r) + '</div>';
           });
         }
         // 多个老师只写第一个。`张强,苏博` 在 27px 宽的角落只能显示成
@@ -30521,7 +30547,7 @@ function cuPaintShow() {
         sw('room', '教室', '课块里那行 @01B', wk.room !== 0) +
         sw('teacher', '老师', '课块最下面那个名字', wk.teacher !== 0) +
         sw('oddEven', '单双周角标', '右下角那个小字', wk.oddEven !== 0) +
-        sw('weekend', '周六周日', '关闭之后周日的课会隐藏', wk.weekend !== 0) +
+        sw('weekend', '周六周日', '开启时有课自动显示，没课自动隐藏', wk.weekend !== 0) +
       '</div>';
     const r = $('cuCellR'), v = $('cuCellRV');
     if (r) r.addEventListener('input', () => { if (v) v.textContent = r.value + '%'; });
