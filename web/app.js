@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.9';
-const APP_CODE = 10;
+const APP_VERSION = '0.1.10';
+const APP_CODE = 11;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -3666,7 +3666,11 @@ function switchTab(name) {
   if (name === 'campus') { renderCampus(); renderWater(); pcBrief(); }
   // 取快递（二级页，0.55.0）：纯本地数据，读一次就有，不打任何服务器。
   // 每次进来都重读 —— 通知可能就在刚才那几分钟里到的。
-  if (name === 'parcel') pcLoad();
+  if (name === 'parcel') {
+    const psc = $('page-parcel') && $('page-parcel').querySelector('.scroll');
+    if (psc) psc.scrollTop = 0;
+    pcLoad();
+  }
   // 洗衣房（2026-11-29）：每次进来重新读一次 —— 状态是会变的，而笑联的令牌
   // 5 小时就过期，缓存一份在这里只会让人看到几小时前的空位。
   if (name === 'wash') xlRun();
@@ -17962,7 +17966,7 @@ function pcLoad() {
       '<button class="row tap" id="pcDoneToggle">' +
       '<span class="k">已取</span>' +
       '<span class="rowend"><span class="v muted">' + got.length + ' 条</span>' +
-      '<svg class="rowico"><path d="M9 6l6 6-6 6"/></svg></span></button>' +
+      '<svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span></button>' +
       '<div id="pcDoneBox" hidden>' + got.map((x) => pcRow(x, true)).join('') +
       '<button class="row tap" id="pcClear"><span class="k">清空已取</span></button>' +
       '</div></div>';
@@ -30776,7 +30780,7 @@ function cuPaintList(kind, box) {
   const lay = CFG.layout || (CFG.layout = {});
   const order = (lay.order && lay.order[kind]) ||
     (kind === 'campus'
-      ? ['pair', 'parcel', 'water', 'chips']
+      ? ['pair', 'biglist', 'chips']
       : SCH_APPS.map((a) => a.k));
   const hide = (lay.hide && lay.hide[kind]) || [];
   const all = kind === 'campus'

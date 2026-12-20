@@ -471,10 +471,9 @@
   /* 功能页的版块。`ids` 是**一组**节点：接水那块由两张卡组成
      （没登录的提示 + 登录后的设备），它们必须一起动、一起留位置。 */
   var CAMPUS = [
-    { k: 'pair', n: '饮水与电量', s: '两个钱包并排', ids: ['cpPair'] },
-    { k: 'parcel', n: '取快递 · 场地', s: '取件码和空场地', ids: ['pcCard'] },
-    { k: 'water', n: '接水设备', s: '要先登录慧生活', ids: ['wtNeedLogin', 'waterOn'] },
-    { k: 'chips', n: '通知 · 课表 · 洗衣', s: '底部那排小入口', ids: ['cpchips'] }
+    { k: 'pair', n: '饮水余额', s: '顶部余额卡片', ids: ['cpPair'] },
+    { k: 'biglist', n: '饮水机 · 取快递 · 空调电量', s: '三个主要功能入口', ids: ['nstBigList'] },
+    { k: 'chips', n: '校园服务 · U净洗衣', s: '底部小入口', ids: ['cpChips'] }
   ];
 
   function campusOrder(layout) {
@@ -504,7 +503,7 @@
       var off = hide.indexOf(sec.k) >= 0;
       for (var j = 0; j < sec.ids.length; j++) {
         var el = document.getElementById(sec.ids[j]);
-        if (!el) continue;
+        if (!el || el.parentElement !== scroll) continue;
         el.classList.toggle('sec-off', off);
         // 🔴 必须**按顺序 append**：appendChild 会把已在文档里的节点挪过去，
         //    按 order 从头加一遍，顺序就正好是 order。不能 insertBefore ——
@@ -675,7 +674,7 @@
       // 0 → 1：老配置里没有任何客制化字段，补默认值即可。
       // 默认值必须等于「现在的样子」：版块顺序 = 现在卡片在 HTML 里的顺序。
       if (!cfg.layout) cfg.layout = {};
-      if (!cfg.layout.order) cfg.layout.order = { campus: ['pair', 'parcel', 'water', 'chips'] };
+      if (!cfg.layout.order) cfg.layout.order = { campus: ['pair', 'biglist', 'chips'] };
       if (!cfg.layout.hide) cfg.layout.hide = { campus: [], school: [] };
       if (!cfg.skin) cfg.skin = '';
       cfg.schemaVersion = 1;
