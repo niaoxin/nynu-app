@@ -1177,57 +1177,65 @@
 
        为什么单独一页而不是一张卡：这一屏是「楼栋 × 楼层 × 每台机器」三层，
        一屏放不下也不该挤进功能页。 -->
+  <!-- ================= U净洗衣（二级页，移植自 MIT 开源项目 JasonBeam/campus-daily）================= -->
   <section class="page" id="page-wash" hidden>
     <header class="pagehead">
       <button class="ghost-btn back" id="wsBack" aria-label="返回功能">
         <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
       </button>
-      <h1>洗衣房</h1>
+      <h1>U净洗衣</h1>
       <button class="ghost-btn" id="wsRefresh" aria-label="刷新">
         <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
       </button>
     </header>
 
     <div class="scroll">
-      <!-- 没登录时只有这一张卡。手机号留着（和慧生活一样，退出不抹），
-           密码空着 —— 密码只在「登录」这一下被用一次，存进 Keystore 那格 `xl.pwd`。 -->
-      <div id="wsLogin" hidden>
+      <div id="ujLogin">
         <div class="card wtpad">
-          <h2>登录笑联</h2>
-          <p class="sub">洗衣机是笑联的，要用笑联账号才看得到哪台空着。</p>
-          <p class="sub small">账号只加密存在这台手机里，不会上传到我们这边。</p>
+          <h2>登录 U净</h2>
+          <p class="sub">使用手机号验证码登录，可直接查看宿舍常用洗衣机状态、预约并跳转支付宝付款。</p>
+          <p class="sub small">令牌仅保存在本机，不会上传到任何第三方服务器。</p>
         </div>
         <div class="card wtpad">
           <label class="field">
             <span>手机号</span>
-            <input id="wsPhone" type="tel" inputmode="numeric" autocomplete="tel"
-                   maxlength="11" placeholder="笑联注册的手机号">
+            <input id="ujPhone" type="tel" inputmode="numeric" autocomplete="tel"
+                   maxlength="11" placeholder="U净注册的 11 位手机号">
           </label>
-          <label class="field">
-            <span>密码</span>
-            <input id="wsPwd" type="password" autocomplete="current-password"
-                   placeholder="笑联 App 的登录密码">
-          </label>
-          <button class="btn primary block" id="wsGo">登录</button>
-          <!-- 🔴 说明用 .note（灰、左对齐），出错才加 .bad —— 见慧生活那段同样的注释。 -->
-          <p class="tip note" id="wsMsg" hidden></p>
+          <div class="uj-coderow">
+            <label class="field uj-codefield">
+              <span>验证码</span>
+              <input id="ujCode" type="tel" inputmode="numeric" autocomplete="one-time-code"
+                     maxlength="8" placeholder="短信验证码">
+            </label>
+            <button type="button" class="btn uj-codebtn" id="ujSendCode">获取验证码</button>
+          </div>
+          <button type="button" class="btn primary block" id="ujGo">登录</button>
+          <p class="tip note" id="ujMsg" hidden></p>
         </div>
-        <p class="acc-note fine">笑联不是学校的，有问题找它客服。</p>
+        <button type="button" class="btn block uj-openapp" id="ujOpenAppLogin">打开官方 U净 App</button>
+        <p class="acc-note fine">接口协议参考 MIT 开源项目 JasonBeam/campus-daily，费用以官方 U净及支付宝记录为准。</p>
       </div>
 
-      <!-- 登录之后：楼栋一排 → 每层一行（空闲 x/y）→ 点开看每台机器。 -->
-      <div id="wsBoard" hidden>
-        <!-- 我的订单（2026-11-29）：放在楼栋之上。进这一页第一件想知道的是
-             「我衣服洗到哪了」，第二件才是「现在哪台空着」。没有订单时整块
-             hidden，不占高度 —— 空着的时候它不该占掉一屏。 -->
-        <div id="wsOrders" hidden></div>
-        <div class="wschips" id="wsBlds"></div>
-        <p class="tip note" id="wsMeta"></p>
-        <div id="wsFloors"></div>
-        <!-- 某一台机器的模式与价格**不在这里**：它长在被点的那一层里
-             （见 app.js 的 wsDevHtml）。做成页面底部一张卡的话，
-             6 层点一台、卡长在 6 层下面 —— 用户看不见，等于没反应。 -->
-        <p class="acc-note fine" id="wsFoot">数据来自笑联，只能看状态；选模式和付款在微信里的小程序里做。</p>
+      <div id="ujBoard" hidden>
+        <div id="ujOrderBox" hidden></div>
+
+        <div class="uj-tools">
+          <button type="button" class="btn primary uj-tool" id="ujScanBtn">扫码添加洗衣机</button>
+          <button type="button" class="btn uj-tool" id="ujManualBtn">手动输码</button>
+        </div>
+
+        <div id="ujDevs"></div>
+        <div id="ujHist" hidden></div>
+
+        <div class="card wtpad uj-footcard">
+          <div class="uj-footrow">
+            <span class="sub">当前账号：<b id="ujPhoneShown">—</b></span>
+            <button type="button" class="uj-link uj-logout" id="ujLogout">退出登录</button>
+          </div>
+          <button type="button" class="btn block" id="ujOpenApp">打开官方 U净 App</button>
+        </div>
+        <p class="acc-note fine">下单与启动会涉及真实扣费，请在机器现场确认编号与状态。协议移植自 MIT 开源项目 JasonBeam/campus-daily。</p>
       </div>
     </div>
   </section>
@@ -2378,6 +2386,7 @@
 <!-- 客制化内核（2026-12-03）。放在 app.js **前面**：app.js 一读回配置就要用它
      把界面刷成用户上次的样子，晚一步会先闪一下默认配色。 -->
 <script defer src="custom.js"></script>
+<script defer src="ujing.js"></script>
 <script defer src="app.js"></script>
 </body>
 </html>

@@ -625,6 +625,40 @@ public class NativeBridge {
         return false;
     }
 
+    /** 安全调起支付宝收银台链接（仅限 qr.alipay.com 与 U净 alipays 授权收银链接）。 */
+    @JavascriptInterface
+    public boolean openAlipayUrl(final String rawUrl) {
+        if (rawUrl == null || rawUrl.length() > 16384) return false;
+        String u = rawUrl.trim();
+        boolean allowed = false;
+        try {
+            Uri uri = Uri.parse(u);
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+            String path = uri.getPath();
+            if ("https".equalsIgnoreCase(scheme) && "qr.alipay.com".equalsIgnoreCase(host)
+                    && path != null && path.length() > 1) {
+                allowed = true;
+            } else if ("alipays".equalsIgnoreCase(scheme) && "platformapi".equalsIgnoreCase(host)
+                    && "/startApp".equals(path) && "20000042".equals(uri.getQueryParameter("appId"))) {
+                allowed = true;
+            }
+        } catch (Throwable ignored) {
+            return false;
+        }
+        if (!allowed) return false;
+        for (String pkg : new String[]{"com.eg.android.AlipayGphone", null}) {
+            try {
+                Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
+                if (pkg != null) it.setPackage(pkg);
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                web.getContext().startActivity(it);
+                return true;
+            } catch (Throwable ignored) {}
+        }
+        return false;
+    }
+
     // ---- 存储占用 ----
     // 🔴 装完占五十多 MB 的账要算得清：前端「清除本机缓存」以前只删 localStorage
     //    里那几个键（几十 KB），磁盘上的 WebView 缓存（几十 MB）一动不动，

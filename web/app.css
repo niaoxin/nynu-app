@@ -9757,3 +9757,69 @@ html.wk-nooe .g-block[data-par] .bt { padding-right: 0; }
 }
 /* 拖动时整条列表别跟着一起选中文字（安卓上会长按弹「复制」） */
 .cu-list { -webkit-user-select: none; user-select: none; }
+
+
+/* ==================== U净洗衣（移植自 MIT: JasonBeam/campus-daily） ==================== */
+.uj-coderow { display: flex; align-items: flex-end; gap: 8px; margin-bottom: 12px; }
+.uj-codefield { flex: 1 1 auto; margin-bottom: 0 !important; }
+.uj-codebtn { flex: 0 0 auto; min-height: 44px; padding: 0 12px; white-space: nowrap; }
+.uj-openapp { margin-top: 8px; }
+.uj-tools { display: flex; gap: 8px; margin-bottom: var(--gap-card); }
+.uj-tool { flex: 1 1 0; min-height: 44px; }
+.uj-empty { padding: 24px 18px; text-align: center; line-height: 1.6; font-size: calc(13px*var(--fs-k,1)); color: var(--sub); }
+.uj-order { border: 1px solid rgba(0, 122, 255, .18); }
+.uj-ord-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.uj-ord-hd b { font-size: calc(15px*var(--fs-k,1)); color: var(--text); }
+.uj-cd { font-size: calc(13px*var(--fs-k,1)); font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+.uj-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.uj-btns .btn { flex: 1 1 auto; min-height: 40px; }
+.uj-link {
+  display: block; margin: 10px auto 0; padding: 6px 8px; border: 0; background: none;
+  color: var(--sub); font: inherit; font-size: calc(12px*var(--fs-k,1)); cursor: pointer;
+}
+.uj-dev { padding: 0; overflow: hidden; }
+.uj-dev-hd {
+  width: 100%; border: 0; background: transparent; color: var(--text); font: inherit;
+  padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  text-align: left; cursor: pointer;
+}
+.uj-dev-hd:active { background: var(--active); }
+.uj-dev-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.uj-dev-t b { font-size: calc(15px*var(--fs-k,1)); font-weight: 650; }
+.uj-dev-t i { font-style: normal; font-size: calc(12px*var(--fs-k,1)); color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uj-badge {
+  flex: 0 0 auto; padding: 3px 9px; border-radius: 999px;
+  font-size: calc(12px*var(--fs-k,1)); font-weight: 600;
+  background: var(--fill); color: var(--sub);
+}
+.uj-badge.ok { background: rgba(52, 199, 89, .14); color: #248A3D; }
+.uj-badge.busy { background: rgba(0, 122, 255, .12); color: #007AFF; }
+.uj-badge.warn { background: rgba(255, 149, 0, .14); color: #C97400; }
+.uj-badge.bad { background: rgba(255, 59, 48, .14); color: #D70015; }
+.uj-dev-bd { padding: 0 16px 14px; border-top: .5px solid var(--rule); }
+.uj-progs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 12px; }
+.uj-prog {
+  border: 1px solid var(--rule); border-radius: 12px; background: var(--fill); color: var(--text);
+  padding: 10px; text-align: left; font: inherit; display: flex; flex-direction: column; gap: 2px; cursor: pointer;
+}
+.uj-prog.on { border-color: var(--accent); background: var(--accent-soft); }
+.uj-prog b { font-size: calc(14px*var(--fs-k,1)); font-weight: 600; }
+.uj-prog span { font-size: calc(12px*var(--fs-k,1)); color: var(--sub); }
+.uj-imm { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: calc(12px*var(--fs-k,1)); color: var(--sub); }
+.uj-hist-list { padding: 0 16px 10px; border-top: .5px solid var(--rule); }
+.uj-hi { padding: 9px 0; display: flex; flex-direction: column; gap: 2px; }
+.uj-hi + .uj-hi { border-top: .5px solid var(--rule); }
+.uj-hi b { font-size: calc(13px*var(--fs-k,1)); color: var(--text); }
+.uj-hi span { font-size: calc(12px*var(--fs-k,1)); color: var(--sub); }
+.uj-footcard { margin-top: var(--gap-card); }
+.uj-footrow { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.uj-footrow .sub { margin: 0; }
+.uj-logout { margin: 0; color: #FF3B30; }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .uj-badge.ok { color: #30D158; }
+  html:not([data-theme="light"]) .uj-badge.warn { color: #FF9F0A; }
+  html:not([data-theme="light"]) .uj-badge.bad { color: #FF453A; }
+}
+html[data-theme="dark"] .uj-badge.ok { color: #30D158; }
+html[data-theme="dark"] .uj-badge.warn { color: #FF9F0A; }
+html[data-theme="dark"] .uj-badge.bad { color: #FF453A; }

@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.13';
-const APP_CODE = 14;
+const APP_VERSION = '0.1.14';
+const APP_CODE = 15;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -3627,7 +3627,7 @@ function switchTab(name) {
   if (name !== 'campus') wtLiveStopPoll();
   // 洗衣房的轮询同理：只在看得见这一页时跑。它比接水轻（30 秒一次只读），
   // 但一样不该在别的页面上打着玩。
-  if (name !== 'wash') xlPollStop();
+  if (name !== 'wash') { xlPollStop(); if (window.Ujing) Ujing.stopPoll(); }
   // 场地预约：第一次进这一页才去读（别在启动时打人家的服务器）。
   // 跨过零点的话 hvEnter 自己会重拉，因为「今天」翻页了。
   if (name === 'rooms') return switchTab('schedule');
@@ -3671,9 +3671,8 @@ function switchTab(name) {
     if (psc) psc.scrollTop = 0;
     pcLoad();
   }
-  // 洗衣房（2026-11-29）：每次进来重新读一次 —— 状态是会变的，而笑联的令牌
-  // 5 小时就过期，缓存一份在这里只会让人看到几小时前的空位。
-  if (name === 'wash') xlRun();
+  // U净洗衣（移植自 MIT 开源项目 JasonBeam/campus-daily）
+  if (name === 'wash') { if (window.Ujing) Ujing.enter(); }
   // 校园服务（二级页）：门户 / 一卡通 / 办事入口。原来的 `#cpMoreBox` 就在这一页上。
   if (name === 'services') renderServices();
   // 校历纯本地计算，没有网络，每次进来重画一遍就行（跨零点后周次会变）
@@ -12809,7 +12808,8 @@ function accRows() {
   // 而它恰好是「每登一次就把微信小程序顶下去」的那个账号，更该摆在明面上。
   // 密码在 Keystore 的独立一格（`xl.pwd`），手机号另存（`zt.xlphone`）：
   // 两个都在才算真登录，只认一个会画出一行「已登录」却点不进洗衣房。
-  // 南师通：已移除笑联洗衣与完美校园账号入口（学校洗衣机使用 U净 App，见功能页快捷入口）。
+  // 南师通：已接入 U净洗衣账号（MIT: JasonBeam/campus-daily）
+  if (window.Ujing && typeof Ujing.accRow === 'function') rows.push(Ujing.accRow());
   return rows;
 }
 
@@ -12846,6 +12846,7 @@ const ACC_ICO = {
   'wt-score': '<path d="m12 3.8 2.5 5.1 5.7.8-4.1 4 1 5.6-5.1-2.6-5.1 2.6 1-5.6-4.1-4 5.7-.8z"/>',
   // 笑联洗衣用「T 恤」不用洗衣机：洗衣机在这个尺寸下就是「方框里一个圆」，
   // 和相机、扫码器都像；衣服的轮廓一眼就分得出来。
+  ujing: '<rect x="4" y="3.5" width="16" height="17" rx="3.2"/><circle cx="12" cy="13.2" r="4.2"/><path d="M7.6 7.2h2.2M13.6 7.2h2.8"/>',
   xl: '<path d="M8.6 5 5 7.3l1.6 3.1 1.8-.9v8.3h7.2v-8.3l1.8.9L19 7.3 15.4 5a3.4 3.4 0 0 1-6.8 0z"/>',
   wx: '<rect x="3.4" y="5.6" width="17.2" height="12.8" rx="2.6"/><path d="M3.4 10h17.2"/>' +
       '<path d="M7 14.6h3"/>',
@@ -12856,7 +12857,7 @@ const ACC_ICO = {
  *  （慧生活两个、笑联、完美校园）。中间留一道 10px 的空 + 上一行那条分隔线，
  *  不加文字小标题 —— 八行已经占满一屏，再塞两行标题就得靠压行高找地方，
  *  而这一页的硬约束是「一屏装下」。 */
-const ACC_LIFE = { 'wt-device': 1, 'wt-score': 1, xl: 1, wx: 1 };
+const ACC_LIFE = { 'wt-device': 1, 'wt-score': 1, ujing: 1, xl: 1, wx: 1 };
 
 function renderAccounts() {
   const rows = accRows();
@@ -12938,6 +12939,11 @@ $('accList').addEventListener('click', (e) => {
     // 🔴 不进另一屏：账号管理这一屏的目标就是「在这儿把账号管完」。
     if (CW.on) { cwDisconnect().then(renderAccounts); return; }
     cwLoginSheet(CW.broken ? '本机存着上次的登录，这次读不出来，请重新登录。' : '');
+    return;
+  }
+  if (who === 'ujing') {
+    if (window.Ujing && Ujing.accRow().on) { Ujing.logout(); renderAccounts(); return; }
+    switchTab('wash');
     return;
   }
   if (who === 'xl') {
@@ -18575,24 +18581,13 @@ function xlPollStop() {
 
 // ---------------------------------------------------------------- 交互
 
-$('wsEnter').addEventListener('click', () => {
-  const pkg = 'com.midea.vm.washer';
-  if (window.Android && typeof window.Android.openApp === 'function') {
-    const r = String(window.Android.openApp(pkg) || '');
-    if (r === 'ok') return;
-    if (r === 'notinstalled') { toast('手机上还没安装 U净'); return; }
-    toast('打开 U净 失败：' + r);
-    return;
-  }
-  toast('请在手机 App 中打开 U净（' + pkg + '）');
-});
+$('wsEnter').addEventListener('click', () => { switchTab('wash'); });
 $('wsBack').addEventListener('click', () => { switchTab('campus'); });
 $('wsRefresh').addEventListener('click', () => {
-  if (!$('wsLogin').hidden) { xlRun(); return; }
-  xlRefresh().then(() => toast('已刷新'));
+  if (window.Ujing) Ujing.refreshAll();
 });
 
-$('wsGo').addEventListener('click', async () => {
+if ($('wsGo')) $('wsGo').addEventListener('click', async () => {
   const u = ($('wsPhone').value || '').trim();
   const p = $('wsPwd').value || '';
   if (!/^1\d{10}$/.test(u)) { wsMsg('手机号像是少了几位'); return; }
@@ -18624,7 +18619,7 @@ $('wsGo').addEventListener('click', async () => {
   }
 });
 
-$('wsBlds').addEventListener('click', async (ev) => {
+if ($('wsBlds')) $('wsBlds').addEventListener('click', async (ev) => {
   const b = ev.target.closest ? ev.target.closest('.wschip') : null;
   if (!b) return;
   const id = Number(b.dataset.bld) || 0;
@@ -18642,7 +18637,7 @@ $('wsBlds').addEventListener('click', async (ev) => {
   if (CUR_PAGE === 'wash') wsPaint();
 });
 
-$('wsFloors').addEventListener('click', (ev) => {
+if ($('wsFloors')) $('wsFloors').addEventListener('click', (ev) => {
   const t = ev.target;
   const dev = t.closest ? t.closest('.wsd') : null;
   if (dev) { wsPick(Number(dev.dataset.did) || 0); return; }

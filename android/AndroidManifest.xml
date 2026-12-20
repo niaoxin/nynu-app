@@ -114,6 +114,7 @@
 
         <!-- U净洗衣（南阳师范学院宿舍洗衣机） -->
         <package android:name="com.midea.vm.washer" />
+        <package android:name="com.eg.android.AlipayGphone" />
         <!-- 今日校园 & 微信（宿舍电费查询/充值在微信小程序） -->
         <package android:name="com.wisedu.cpdaily" />
         <package android:name="com.tencent.mm" />
