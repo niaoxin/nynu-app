@@ -169,9 +169,6 @@
            位置不变式有判据在咬，不为了让新东西更显眼去动它。
            🔴 没有关联时**也要显示**：第一版在没关联时整条 hidden，
               「有这个功能」就只有已经用过的人知道。 -->
-      <button class="wk-btn wk-pair" id="wkPair" aria-label="一起看课表" hidden>
-        <span class="wkp-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8.2" cy="8.4" r="3.1"/><path d="M2.6 19a5.6 5.6 0 0 1 11.2 0"/><circle cx="17.2" cy="9.4" r="2.6"/><path d="M14.6 19a4.9 4.9 0 0 1 6.6-3.8"/></svg></span>
-      </button>
       <button class="wk-btn" id="schRefresh" aria-label="刷新课表">
         <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
       </button>
@@ -273,10 +270,7 @@
         <div id="cxBody"></div>
       </div>
 
-      <!-- 中国大学 MOOC（0.45.0 新增） -->
-      <div id="exViewMooc" hidden>
-        <div id="moocBody"></div>
-      </div>
+      <!-- 南师通：已移除中国大学 MOOC 入口 -->
 
       <!-- ---------------- 学校平台（考试 / 成绩 / 学分） ----------------
            这一组是教务系统的数据，跟第三方平台分开放 ——
@@ -698,13 +692,6 @@
               <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
             </span>
           </button>
-          <button class="row tap" id="hyEnter">
-            <span class="k">场地预约</span>
-            <span class="rowend">
-              <span class="v muted" id="hyBrief">东体育馆 · 乒乓球</span>
-              <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
-            </span>
-          </button>
         </div>
 
       <!-- 没登慧生活时的一句话。登录表在「我的 → 账号管理 → 慧生活账号」。 -->
@@ -713,7 +700,7 @@
              登录状态」（网络/服务端挂了）。后者说成「还没登录」是错的：
              人明明登过，照着去登一遍又被同样的错挡住。 -->
         <h2 id="wtNeedTitle">还没登录慧生活</h2>
-        <p class="sub" id="wtNeedSub">接水、余额、积分任务都要先登录。</p>
+        <p class="sub" id="wtNeedSub">接水、查看余额都要先登录。</p>
         <button class="btn primary block" id="wtGoLogin">去登录</button>
       </div>
 
@@ -938,7 +925,8 @@
                · 多一句「1000 分 = ¥1，兑成余额可直接抵水费」和右边的
                  「可兑 ¥0.10」：原来屏幕上只有冷冰冰两个数字，没人知道
                  积分能干什么。用户这次点名的就是这一条。 -->
-        <div class="card wtpad" id="wtScoreCard">
+        <!-- 南师通：已移除接水积分与积分任务相关卡片 -->
+        <div class="card wtpad" id="wtScoreCard" hidden style="display:none !important">
           <div class="wtpair">
             <div class="wtpair-i">
               <span class="wtpair-k">积分</span>
@@ -1837,7 +1825,7 @@
             <span class="rowend">
               <!-- 0.49.0：副标题加上「今日任务」——小组件现在也显示任务做到哪了，
                    只写「今天几节课」会让人以为它还是原来那张只有课表的卡片。 -->
-              <span class="v muted">课表 + 积分任务</span>
+              <span class="v muted">今日课表</span>
               <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
             </span>
           </button>
