@@ -94,8 +94,8 @@ KEYTOOL = JDK / "bin" / "keytool.exe"
 CNB_APK_BASE = ""
 CNB_APK_NAME = "南师通.apk"
 
-VERSION_NAME = "0.1.30"
-VERSION_CODE = 31
+VERSION_NAME = "0.1.31"
+VERSION_CODE = 32
 PKG = "com.nynu.nanshitong"
 
 # 2026-11-01：`--debug` 让 APK 带 debuggable=true（aapt2 的 --debug-mode）。

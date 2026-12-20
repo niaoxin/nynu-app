@@ -9845,47 +9845,6 @@ html[data-theme="dark"] .uj-badge.bad { color: #FF453A; }
 }
 html[data-theme="dark"] .nst-ico-wash { color: #7D7AFF; }
 
-/* ---- 南师通 · 宿舍电费独立页 ---- */
-.pw-hero-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.pw-label { font-size: 13px; color: var(--sub); font-weight: 600; }
-.pw-tag { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-ink); }
-.pw-bal { font-size: 36px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.15; margin: 2px 0 6px; }
-.pw-bal small { font-size: 15px; font-weight: 600; color: var(--sub); }
-.pw-meta { font-size: 13px; color: var(--text); }
-.pw-time { font-size: 11px; color: var(--sub); margin-top: 2px; min-height: 15px; }
-.pw-msg { font-size: 12px; color: var(--danger, #d70015); min-height: 16px; margin: 6px 0 0; }
-.pw-actions { display: flex; gap: 8px; margin-top: 12px; }
-.pw-btn { flex: 1; height: 42px; border-radius: 12px; font-size: 14px; font-weight: 600; border: 0; cursor: pointer; }
-.pw-btn-primary { background: var(--accent); color: #fff; }
-.pw-btn-ghost { background: var(--row-bg); color: var(--text); border: 0.5px solid var(--line); }
-.pw-full { width: 100%; margin-top: 12px; }
-.pw-field { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
-.pw-field label { font-size: 12px; color: var(--sub); font-weight: 600; }
-.pw-select { width: 100%; height: 42px; padding: 0 12px; border-radius: 12px; border: 0.5px solid var(--line); background: var(--row-bg); color: var(--text); font-size: 14px; }
-.pw-input { width: 100%; box-sizing: border-box; height: 42px; padding: 0 12px; border-radius: 12px; border: 0.5px solid var(--line); background: var(--row-bg); color: var(--text); font-size: 14px; }
-.pw-hint { margin: 10px 0 0; font-size: 11px; line-height: 1.5; color: var(--sub); }
-.pw-room-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.pw-rtab { border: 0.5px solid var(--line); background: var(--row-bg); color: var(--sub); font-size: 12px; padding: 4px 10px; border-radius: 999px; cursor: pointer; }
-.pw-rtab.on { background: var(--accent-soft); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
-.pw-stats { display: flex; align-items: center; }
-.pw-stat { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 2px 4px; }
-.pw-stat-sep { width: 0.5px; height: 32px; background: var(--line); }
-.pw-stat-lbl { font-size: 11px; color: var(--sub); }
-.pw-stat-val { font-size: 15px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
-.pw-stat-note { margin-top: 10px; font-size: 11px; color: var(--sub); text-align: center; line-height: 1.45; }
-.pw-hist-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.pw-hist-head h2 { margin: 0; }
-.pw-hist-clear { border: 0; background: transparent; color: var(--sub); font-size: 12px; padding: 4px 6px; cursor: pointer; }
-.pw-hist-list { display: flex; flex-direction: column; }
-.pw-hist-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 0.5px solid var(--line); font-size: 13px; font-variant-numeric: tabular-nums; }
-.pw-hist-row:first-child { border-top: 0; }
-.pw-hist-date { color: var(--sub); min-width: 84px; }
-.pw-hist-rem { color: var(--text); font-weight: 600; flex: 1; text-align: right; }
-.pw-delta { min-width: 86px; text-align: right; font-size: 12px; color: var(--accent-ink); font-weight: 600; }
-.pw-delta-add { color: #15803d; }
-.pw-delta-muted { color: var(--sub); font-weight: 500; }
-.pw-hist-empty { font-size: 12px; color: var(--sub); padding: 8px 0 4px; }
-
 /* ==================== 饮水机独立页面优化 ==================== */
 .wtstat-card { padding: 12px !important; }
 .wtbs-standalone { margin: 0 !important; }

@@ -156,7 +156,7 @@
     var ver = 'Android';
     var m = String(navigator.userAgent || '').match(/Android\s+([0-9.]+)/i);
     if (m) ver = 'Android ' + m[1];
-    return 'NanShiTong/0.1.30 (' + ver + ')';
+    return 'NanShiTong/0.1.31 (' + ver + ')';
   }
   function loginHeaders(clientId) {
     return {

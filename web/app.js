@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.30';
-const APP_CODE = 31;
+const APP_VERSION = '0.1.31';
+const APP_CODE = 32;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -2728,7 +2728,6 @@ const SUBPAGES = ['calendar', 'rooms', 'accounts', 'notice', 'stats', 'services'
                   // 否则 pgOnly() 不隐藏它，会和后面那页叠在一起。
                   'water',
                   'wash',
-                  'power',
                   // 场地预约（0.57.0）：南师体育那套系统的空场表。
                   'venue'];
 /* 子页是从哪个 tab 进去的 —— 返回时回那里，底部也要高亮那一个。
@@ -2748,7 +2747,6 @@ const SUB_PARENT = { calendar: 'schedule', rooms: 'schedule',
                       // 和接水同一个频率。它不是第 6 个 tab。
                       water: 'campus',
                       wash: 'campus',
-                      power: 'campus',
                       // 场地预约同样挂在「功能」下 —— 和取快递、洗衣房同一种东西：
                       // 一天可能看两次、但不够格占底部一格。
                       venue: 'campus',
@@ -3683,10 +3681,6 @@ function switchTab(name) {
   }
   // U净洗衣（移植自 MIT 开源项目 JasonBeam/campus-daily）
   if (name === 'wash') { if (window.Ujing) Ujing.enter(); }
-  if (name === 'power') { if (window.Power) Power.enter(); }
-  if (name === 'campus' && window.Power) {
-    setTimeout(() => { if (window.Power) { Power.updateBrief(); Power.autoCheckDaily(); } }, 400);
-  }
   // 校园服务（二级页）：门户 / 一卡通 / 办事入口。原来的 `#cpMoreBox` 就在这一页上。
   if (name === 'services') renderServices();
   // 校历纯本地计算，没有网络，每次进来重画一遍就行（跨零点后周次会变）
@@ -8320,8 +8314,8 @@ function openUiSheet() {
     // 文案 2026-12-03 第二批跟着改：现在不只是配色和版块了，
     // 底栏、字号、课表显示都在里面，写原来的两句会让人以为进错了地方。
     '<button type="button" class="uish-more" id="uiMore">' +
-      '<span class="uish-more-tx"><b>换肤与布局</b>' +
-      '<em>配色、底栏、字号、课表显示</em></span>' +
+      '<span class="uish-more-tx"><b>换肤与颜色</b>' +
+      '<em>预设色板、自定义颜色</em></span>' +
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>' +
     '</button>';
 
@@ -8369,7 +8363,7 @@ function openUiSheet() {
  *
  * ⚠️ 必须先判 `window.NativeApi`：网页版里 native.js 整块不执行
  *    （首行就是 `if (!window.Android) return;`），直接调会让整段点击处理器断掉。 */
-$('meHelp').addEventListener('click', () => {
+if ($('meHelp')) $('meHelp').addEventListener('click', () => {
   if (NATIVE && window.NativeApi && typeof NativeApi.openWeb === 'function') {
     let why = 'none';
     try { why = NativeApi.openWeb(HELP_URL, '使用说明', false); }
@@ -11148,10 +11142,12 @@ function renderMe() {
   // 测试版单独标出来：装的是手上这版、还是商店/群里那个正式版，
   // 出了问题时这句是第一件要确认的事。
   // 序号也带上（0.49.2 测试版 v2）：同一个版号下打好几版，没有序号就分不清。
-  $('meVersion').textContent = 'v' + APP_VERSION +
-    (APP_CHANNEL === 'beta'
-      ? ' · 测试版' + (APP_BETA_SEQ > 0 ? ' v' + APP_BETA_SEQ : '')
-      : '');
+  if ($('meVersion')) {
+    $('meVersion').textContent = 'v' + APP_VERSION +
+      (APP_CHANNEL === 'beta'
+        ? ' · 测试版' + (APP_BETA_SEQ > 0 ? ' v' + APP_BETA_SEQ : '')
+        : '');
+  }
   // 外观那颗按钮的文案/图标：CFG.theme 一变就得跟着走（点一下立刻看到自己选了什么）。
   applyTheme();
   // 🔴 数据台只给测试版：正式版里这个按钮不能出现（连"灰着"都不要）。
@@ -17312,7 +17308,7 @@ async function probeBound() {
 
 $('btnQuick').addEventListener('click', () => { doSync(true); });
 $('goQuick').addEventListener('click', () => { switchTab('me'); doSync(true); });
-$('btnUpdate').addEventListener('click', () => { openUpdateSheet(); });
+if ($('btnUpdate')) $('btnUpdate').addEventListener('click', () => { openUpdateSheet(); });
 
 /* ---------------- 关于本项目（0.41.0） ----------------
  *
@@ -17327,7 +17323,7 @@ $('btnUpdate').addEventListener('click', () => { openUpdateSheet(); });
  * 🔴 参考项目清单**只增不删**。删掉一条署名，等于把「注明出处」这件事撤回，
  *    而 ZUA Wiki 那边明确写着「转载请注明出处」。
  */
-const ABOUT_REPO = 'https://cnb.cool/Hobson2233/hangyuantong';
+const ABOUT_REPO = 'https://github.com/niaoxin/nynu-app';
 /* GitHub 镜像（用户 2026-11-14：「加上咱们的 github 项目地址跳转链接，
  * 要求跳转到系统默认浏览器，在 APP 里面求 star」）。
  *
@@ -17335,7 +17331,7 @@ const ABOUT_REPO = 'https://cnb.cool/Hobson2233/hangyuantong';
  *    见上面那条）；「看源码」仍然指 CNB，「GitHub」单独一颗，专门给 Star 用。
  * 🔴 两个地址都用 openExternal ⇒ 交系统浏览器。APK 里塞进 WebView 会让
  *    App 变成 GitHub 的页面，而且没法登录点赞。 */
-const ABOUT_GH = 'https://github.com/Hobson2233/hangyuantong';
+const ABOUT_GH = 'https://github.com/niaoxin/nynu-app';
 /* 🔴🔴 2026-11-17：这个账号现在**不存在**了。
  *
  *  `https://api.github.com/users/Hobson2233` 回 404（不是限流、不是网络），
@@ -17543,8 +17539,10 @@ function aboutHtml(state) {
     + '<div class="ab-by">开发者 霍布森</div>'
     + '<p>网页版与 App 同一份代码，公开可查，'
     + '也可改造为其他学校的版本。</p>'
-    + '<button class="ab-go" data-url="' + escAttr(ABOUT_SITE) + '">打开网站'
-    + '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>'
+    + (ABOUT_SITE
+      ? '<button class="ab-go" data-url="' + escAttr(ABOUT_SITE) + '">打开网站'
+        + '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>'
+      : '')
     + '<button class="ab-go" data-url="' + escAttr(ABOUT_REPO) + '">看源码'
     + '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>'
     + (GH_ALIVE
@@ -17935,7 +17933,7 @@ document.addEventListener('visibilitychange', () => {
 
 /* 「问题反馈」（2026-11-10）。入口在「我的 → 关于」卡里，和「清除本机缓存」并排。
    ⚠️ 这几颗必须在**页面已经解析完**之后绑 —— app.js 在 </body> 前加载，天然满足。 */
-$('btnFeedback').addEventListener('click', () => { switchTab('feedback'); });
+if ($('btnFeedback')) $('btnFeedback').addEventListener('click', () => { switchTab('feedback'); });
 $('fbBack').addEventListener('click', () => { switchTab('me'); });
 $('fbSend').addEventListener('click', fbSend);
 $('fbPreview').addEventListener('click', fbPreview);
@@ -21485,9 +21483,6 @@ if ($('wtDevNfc')) $('wtDevNfc').addEventListener('click', () => { wtNfcOpen(); 
 // 南师通：饮水机改为独立二级页（#page-water），功能页只留三个统一入口
 if ($('nstWaterBtn')) {
   $('nstWaterBtn').addEventListener('click', () => { switchTab('water'); });
-}
-if ($('nstPowerBtn')) {
-  $('nstPowerBtn').addEventListener('click', () => { switchTab('power'); });
 }
 if ($('wtBack')) {
   $('wtBack').addEventListener('click', () => { switchTab('campus'); });
@@ -30371,10 +30366,6 @@ function cuPatch(k, v) {
  */
 function cuPaint() {
   cuPaintColor();
-  cuPaintLayout();
-  cuPaintShow();
-  cuPaintAdv();
-  cuCssPaint();
 }
 
 function cuPaintColor() {
@@ -30410,20 +30401,7 @@ function cuPaintColor() {
           '" value="' + escAttr(base[r[0]] || '#000000') + '" aria-label="' + r[1] + '">' +
           '<span>' + r[1] + '</span></label>').join('') +
       '</div>' +
-      '<div class="cu-range">' +
-        '<span>圆角</span>' +
-        '<input type="range" id="cuR" min="60" max="160" step="5" value="' +
-          Math.round((Number(base.r) || 1) * 100) + '" aria-label="圆角倍率">' +
-        '<b id="cuRV">' + (Number(base.r) || 1).toFixed(2).replace(/0$/, '') + '×</b>' +
-      '</div>' +
       '<button type="button" class="btn ghost block" id="cuReset">恢复成默认的样子</button>';
-    const rv = $('cuRV'), r = $('cuR');
-    if (r) r.addEventListener('input', () => {
-      if (rv) rv.textContent = (Number(r.value) / 100).toFixed(2).replace(/0$/, '') + '×';
-    });
-    // change 而不是 input：安卓上拖滑杆时 input 会连发几十次，每次都重算
-    // 一整段 CSS 再重排 —— 拖起来会顿。
-    if (r) r.addEventListener('change', () => cuPatch('r', Number(r.value) / 100));
     if ($('cuReset')) $('cuReset').addEventListener('click', () => cuSetSkin(null));
   }
 

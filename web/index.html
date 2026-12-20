@@ -226,7 +226,7 @@
            各占 45/55px，六颗 chip 加起来 479px —— 在 412 屏上「考试 / 成绩 / 学分」
            直接滚出屏幕外，用户看到的只有「外部平台」那一组。
            名字挪到标题旁边当眉标：一眼看得见来源，又不再跟导航抢宽度。 -->
-      <span class="exgroup" id="exGroup">外部平台</span>
+      <span class="exgroup" id="exGroup" hidden>外部平台</span>
       <button class="ghost-btn" id="examRefresh" aria-label="刷新">
         <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
       </button>
@@ -620,17 +620,6 @@
           <span class="nst-bigtxt">
             <b>U净洗衣</b>
             <i>查看状态 · 扫码预约 · 支付宝付款</i>
-          </span>
-          <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
-        </button>
-
-        <button type="button" class="nst-bigbtn" id="nstPowerBtn">
-          <span class="nst-bigico nst-ico-elec" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M13 2.5L4.5 13.5H12l-1 8L19.5 10.5H12l1-8z"/></svg>
-          </span>
-          <span class="nst-bigtxt">
-            <b>宿舍电费</b>
-            <i id="nstPowerBrief">记录电量 · 日/月消耗统计</i>
           </span>
           <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
         </button>
@@ -1173,77 +1162,6 @@
     </div>
   </section>
 
-  <!-- ================= 宿舍电费（二级页：官方客户端快捷跳转 + 长期记录与日/月统计）================= -->
-  <section class="page" id="page-power" hidden>
-    <header class="pagehead">
-      <button class="ghost-btn back" id="pwBack" aria-label="返回功能">
-        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
-      </button>
-      <h1>宿舍电费</h1>
-    </header>
-
-    <div class="scroll">
-      <div class="card wtpad pw-hero">
-        <div class="pw-hero-top">
-          <span class="pw-label">剩余电量</span>
-          <span class="pw-tag">本地长期记录</span>
-        </div>
-        <div class="pw-bal"><span id="pwBalVal">--</span><small> 度</small></div>
-        <div class="pw-meta" id="pwBalRoom">查完电量后在下方记一笔</div>
-        <div class="pw-time" id="pwBalTime"></div>
-        <div class="pw-actions">
-          <button type="button" class="pw-btn pw-btn-primary" id="pwOpenCpdaily">打开今日校园</button>
-          <button type="button" class="pw-btn pw-btn-ghost" id="pwOpenWechat">打开微信查电费</button>
-        </div>
-        <p class="pw-hint">学校电费入口（dk.nynu.edu.cn）服务端限制仅在官方客户端内访问，暂不支持第三方免登直连。查到余额后在下方记一笔即可长期自动统计。</p>
-      </div>
-
-      <div class="card wtpad">
-        <h2>记一笔电量</h2>
-        <div class="pw-field">
-          <label for="pwRoomInput">宿舍名称（支持多个房间切换）</label>
-          <input id="pwRoomInput" class="pw-input" type="text" placeholder="例如：西区某楼 302">
-        </div>
-        <div class="pw-field">
-          <label for="pwRemInput">当前剩余电量（度）</label>
-          <input id="pwRemInput" class="pw-input" type="number" step="0.01" inputmode="decimal" placeholder="输入官方显示的剩余电量，例如 42.50">
-        </div>
-        <button type="button" class="pw-btn pw-btn-primary pw-full" id="pwRecordBtn">记录今日电量</button>
-      </div>
-
-      <div class="card wtpad" id="pwStatsCard">
-        <div class="pw-room-tabs" id="pwRoomTabs" hidden></div>
-        <div class="pw-stats">
-          <div class="pw-stat">
-            <span class="pw-stat-lbl" id="pwStatDayLbl">每日消耗</span>
-            <b class="pw-stat-val" id="pwStatDay">记录中</b>
-          </div>
-          <div class="pw-stat-sep"></div>
-          <div class="pw-stat">
-            <span class="pw-stat-lbl">本月已耗</span>
-            <b class="pw-stat-val" id="pwStatMonth">记录中</b>
-          </div>
-          <div class="pw-stat-sep"></div>
-          <div class="pw-stat">
-            <span class="pw-stat-lbl">记录天数</span>
-            <b class="pw-stat-val" id="pwStatCount">0 天</b>
-          </div>
-        </div>
-        <div class="pw-stat-note" id="pwStatNote">每天保留 1 条最新记录，数据仅存本机</div>
-      </div>
-
-      <div class="card wtpad" id="pwHistCard">
-        <div class="pw-hist-head">
-          <h2>电费记录</h2>
-          <button type="button" class="pw-hist-clear" id="pwHistClear" hidden>清空</button>
-        </div>
-        <div class="pw-hist-list" id="pwHistList">
-          <div class="pw-hist-empty">暂无记录。先点上方打开今日校园或微信查到电量，再在「记一笔电量」保存。</div>
-        </div>
-      </div>
-    </div>
-  </section>
-
   <!-- ================= U净洗衣（二级页，移植自 MIT 开源项目 JasonBeam/campus-daily）================= -->
   <section class="page" id="page-wash" hidden>
     <header class="pagehead">
@@ -1574,10 +1492,6 @@
            —— 三颗按钮变成「左 / 中 / 右」。包一层让它们整组靠右。
            这一页一屏仍然只剩十几 px，所以入口只能挂在标题行（不占行高）。 -->
       <div class="meacts">
-      <button class="helpbtn" id="meHelp" aria-label="使用说明">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.7 9.3a2.4 2.4 0 1 1 3.3 2.2c-.7.3-1 .8-1 1.6v.4"/><path d="M12 17v.1"/></svg>
-        <span>说明</span>
-      </button>
       <button class="ghost-btn autobtn" id="meAuto" aria-label="后台运行">
         <svg viewBox="0 0 24 24"><path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8.5"/></svg>
         <span id="meAutoV">后台·关</span>
@@ -1842,77 +1756,12 @@
       </div>
 
       <div class="card about">
-        <!-- 2026-11-10：「问题反馈」和「清除本机缓存」并排。
-             为什么不新起一行 —— 「我的」这一页一屏只剩十几 px（见上面那段），
-             再插一行 40px 就必然挤破。两颗并排，高度一分不多。
-             🔴 顺序是「问题反馈」在前：它是用户遇到事时要找的，
-                清缓存一年点不了两次（用户 2026-11-01 原话：
-                「删除东西的功能你做的实在是显眼过头了」）。 -->
-        <!-- 2026-11-10 晚（第二版）：用户说「问题反馈入口放在了清理本机缓存
-             旁边了，太不显眼了」。
-             🔴 并排就是「两颗一样重」，而清缓存本来就该是最轻的 ——
-                所以不是把它做粗一点，是**让它单独占一行**。
-             高度没加：把下面「关于本项目」从整行收成半颗（和清缓存并排），
-                省下的 44px 正好给这一行。整张卡反而比第一版矮 12px。 -->
-        <button class="row tap" id="btnFeedback">
-          <span class="k">问题反馈</span>
-          <span class="rowend">
-            <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
-          </span>
-        </button>
-        <!-- 南师百科原来在这里（0.20.0 及以前）。2026-10-28 用户原话：
-             「还有 zuawiki，你把它换个位置吧，我的界面太隐蔽了」
-             ⇒ 搬到「校园」页第一张卡。搬的理由不是随便挪：
-               百科讲的是宿舍/食堂/转专业/校医院这些**校园生活**的事，
-               跟「校园」这一页是同一件事；而且「我的」这一页要滚到底才看得到它。
-             ⚠️ 搬走后这里只剩「检查更新」，别再往回塞 —— 判据 [1] 钉着位置。 -->
-        <!-- 版本号不写死在这里：app.js 的 APP_VERSION 是唯一来源，
-             build_apk.py 和 version.json 都从那儿读。 -->
-        <button class="row tap" id="btnUpdate">
-          <span class="k">检查更新</span>
-          <span class="rowend">
-            <span class="v muted" id="meVersion">—</span>
-            <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
-          </span>
-        </button>
-        <!-- 0.41.0：用户 2026-11-02「我的 加上 关于本项目 的这一栏，里面写上
-             本项目参考的项目及对应链接，再加上我的联系方式」。
-             这一行只做入口，内容在弹层（app.js 的 openAboutSheet）——
-             三条参考项目 + 许可 + 源码 + 联系，放不进行内，也不该放。 -->
-        <!-- 2026-11-10 晚：「关于本项目」从整行收成半颗（和清缓存并排）——
-             省下的 44px 给了「问题反馈」。右边那行灰字（网站 · 源码 ·
-             联系方式）就没了，它本来只是提示「点进去有什么」，而弹层第一屏
-             就是那些东西。`aboutSummary()` 找不到 `.v` 会自己 return（有判空）。 -->
-        <!-- 2026-11-10 晚（第三版）：用户原话「别把清理本机缓存和反馈放到一块了，
-             清理本机缓存平常很少用，你放深一些，反馈明显一些，放在关于本项目的上面」。
-             ⇒ 「清除本机缓存」搬进「关于本项目」弹层最底下（见 app.js 的 aboutHtml）。
-             这一排现在只剩一颗，就不再左右分列，居中当这一屏的页脚用。 -->
-        <!-- 2026-11-15：「权限」和「关于本项目」并排。
-             用户要「在我的界面加一个能看南师通需要的权限是否都打开的界面」。
-             🔴 为什么不新起一行：这一页一屏只剩十几 px（见上），
-                整行 44px 会把「关于本项目」顶出屏幕。
-                这一排本来就是「低频入口」，半颗按钮的位置正好。
-             🔴 它只在**装成 App 的这台手机**上出现（网页版没有系统权限这回事），
-                由 app.js 的 renderPermEntry() 控制 hidden。 -->
+        <!-- 南师通：已移除无后端的「问题反馈」与「检查更新」按钮，保留权限与关于本项目 -->
         <div class="aboutrow">
           <button class="aboutmini" id="rowPerm" hidden>权限</button>
           <button class="aboutmini" id="rowAbout">关于本项目</button>
+          <span class="aboutmini" id="meVersion" style="pointer-events:none;opacity:.65">—</span>
         </div>
-        <!-- 0.39.1：原来这两句是「数据来自学校教务系统，只做读取，不会提交任何
-             申请、选课或修改。账号密码只存在你电脑本地的服务里，不经过任何第三方
-             服务器。」—— 第一句在说数据来源和保证，用户看不出跟自己有什么关系；
-             第二句是架构说明（「服务」对他来说是什么？）。压成一句：只读 + 密码在哪。
-             0.41.0：这一句搬进「关于本项目」弹层的最下面 —— 「我的」页要腾地方，
-             而它本来就是这个项目的自我说明，跟参考项目、联系方式是同一件事。 -->
-        <!-- 清除本机缓存原来在这里（灰字、无箭头、和「关于本项目」并排）。
-             2026-11-10 晚第三版搬走了：用户要它「放深一些」，
-             现在在「关于本项目」弹层最底下（app.js 的 aboutHtml）。
-             这一页从此没有任何删除类按钮 —— 这是有意为之。 -->
-        <!-- 数据台这一行**没有**放在这里（0.49.0 v4 定稿）：
-             它挂到了上面 pagehead 的右上角（那颗「数据台」小胶囊）——「我的」
-             一屏放不下多一行。2026-11-13 之后整个控制台只在测试版里：
-             正式版的包里没有那颗按钮、没有那一页、也没有 stats.js。 -->
-
       </div>
     </div>
   </section>
@@ -1940,95 +1789,15 @@
       <button class="ghost-btn back" id="cuBack" aria-label="返回我的">
         <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
       </button>
-      <h1>外观</h1>
+      <h1>颜色</h1>
     </header>
-
-    <!-- 2026-12-03 第二批：一页拆成四块。
-         原来一页塞了配色、版块、分享、CSS 四件事，滚到底是常态；再往里加
-         字号、底栏、课表就彻底找不到东西了。现在按「想改什么」分：
-           颜色 = 长什么样    布局 = 有什么、在哪
-           显示 = 字多大、松紧  高级 = 写 CSS、整份配置
-         🔴 分段条放在滚动区**外面**：滚到中间想换一块时，分段跟着滚走
-            就得先滚回顶部 —— 这一页正是「选项多到要来回切」的地方。
-         🔴 用 button 不用 radio：这里是「换一块看」，不是一个提交值，
-            radio 会把键盘的左右键也吃掉，和下面的滑杆抢焦点。 -->
-    <div class="cu-seg" role="tablist" id="cuSeg">
-      <button type="button" role="tab" data-cu="color" class="on" aria-selected="true">颜色</button>
-      <button type="button" role="tab" data-cu="layout" aria-selected="false">布局</button>
-      <button type="button" role="tab" data-cu="show" aria-selected="false">显示</button>
-      <button type="button" role="tab" data-cu="adv" aria-selected="false">高级</button>
-    </div>
 
     <div class="scroll" id="cuScroll">
       <p class="schlead">改完立刻生效，只影响这台手机。</p>
-
-      <!-- ==================== 颜色 ==================== -->
       <div class="cu-pane" data-pane="color">
         <h2 class="cu-h">配色</h2>
         <div class="cu-skins" id="cuSkins"></div>
         <div class="card cu-pad" id="cuEdit"></div>
-
-        <h2 class="cu-h">我的主题</h2>
-        <div class="card cu-pad" id="cuThemes"></div>
-
-        <h2 class="cu-h">分享给别人</h2>
-        <div class="card cu-pad" id="cuShare"></div>
-      </div>
-
-      <!-- ==================== 布局 ==================== -->
-      <div class="cu-pane" data-pane="layout" hidden>
-        <h2 class="cu-h">底栏</h2>
-        <div class="card cu-pad">
-          <div class="cu-list" id="cuListTabs"></div>
-          <p class="tip note">「我的」不能关 —— 设置和反馈都在那一页，关了就再也进不来。</p>
-        </div>
-
-        <h2 class="cu-h">打开 App 停在哪一页</h2>
-        <div class="card cu-pad"><div class="cu-chips" id="cuHome"></div></div>
-
-        <h2 class="cu-h">功能页的版块</h2>
-        <div class="card cu-pad"><div class="cu-list" id="cuListCampus"></div></div>
-
-        <h2 class="cu-h">学校应用</h2>
-        <div class="card cu-pad"><div class="cu-list" id="cuListSchool"></div></div>
-      </div>
-
-      <!-- ==================== 显示 ==================== -->
-      <div class="cu-pane" data-pane="show" hidden>
-        <h2 class="cu-h">字号</h2>
-        <div class="card cu-pad" id="cuFs"></div>
-
-        <h2 class="cu-h">松紧</h2>
-        <div class="card cu-pad" id="cuDense"></div>
-
-        <h2 class="cu-h">课表</h2>
-        <div class="card cu-pad" id="cuWeek"></div>
-      </div>
-
-      <!-- ==================== 高级 ==================== -->
-      <div class="cu-pane" data-pane="adv" hidden>
-        <h2 class="cu-h">自己写 CSS</h2>
-        <!-- 🔴 这一块**不参与重画**（结构写在 HTML 里，事件只绑一次）：
-             用户正打字的时候点一下色板，重画 innerHTML 就把他的稿子抹了。
-             以前它外面套 <details> 收起来，是因为它和一整页选项挤在一起；
-             现在自己独占一块，就不用再藏了。 -->
-        <div class="card cu-pad cu-adv" id="cuAdv">
-          <p class="tip note">这里写的样式会盖在 App 自带样式上面。
-            为了不让界面被搞坏，里面不能有 url()、@import 和 position:fixed。</p>
-          <textarea class="cu-css" id="cuCss" rows="7" spellcheck="false"
-                    autocapitalize="off" autocomplete="off"
-                    placeholder="/* 比如：让卡片阴影重一点 */&#10;.card { box-shadow: 0 8px 24px rgba(0,0,0,.12); }"></textarea>
-          <div class="cu-cssbar">
-            <span class="cu-cssn" id="cuCssN">0 / 8000</span>
-            <button type="button" class="btn ghost" id="cuCssClear">清空</button>
-            <button type="button" class="btn primary" id="cuCssApply">应用</button>
-          </div>
-          <p class="tip note">样式把界面弄坏了（按钮点不到、页面一片空白）？
-            在<b>任意页面长按顶部标题两秒</b>，这里的内容会被清掉。</p>
-        </div>
-
-        <h2 class="cu-h">整份配置</h2>
-        <div class="card cu-pad" id="cuAll"></div>
       </div>
     </div>
   </section>
@@ -2454,7 +2223,6 @@
      把界面刷成用户上次的样子，晚一步会先闪一下默认配色。 -->
 <script defer src="custom.js"></script>
 <script defer src="ujing.js"></script>
-<script defer src="power.js"></script>
 <script defer src="app.js"></script>
 </body>
 </html>

@@ -152,11 +152,8 @@ public class WebActivity extends Activity {
      */
     public static final String EXTRA_GOAL = "goal";
     public static final String GOAL_EAMS = "eams";
-    public static final String GOAL_POWER = "power";
     /** GOAL_EAMS 成功后回传识别到的教务基址（支持校内直连与校外 WebVPN 重写前缀）。 */
     public static final String RESULT_JW_BASE = "jw_base";
-    /** GOAL_POWER 成功后回传识别到的电费系统基址（支持 dk.nynu.edu.cn 直连与 WebVPN 前缀）。 */
-    public static final String RESULT_POWER_BASE = "power_base";
 
     private static final int REQ_FILE = 1001;
     /** 网页要定位时那次系统权限申请（见 onGeolocationPermissionsShowPrompt）。 */
@@ -172,14 +169,10 @@ public class WebActivity extends Activity {
      *  做成字段而不是 onCreate 的局部变量：`onPageFinished` 那个匿名类要读它，
      *  而局部变量在后面被赋值过就**不是 effectively final**，编译直接不过。 */
     private boolean goalEams = false;
-    private boolean goalPower = false;
-    /** WebVPN 登录后只自动跳一次青果教务/电费入口，避免重定向环。 */
+    /** WebVPN 登录后只自动跳一次青果教务入口，避免重定向环。 */
     private boolean vpnAutoJumped = false;
-    private boolean powerAutoJumped = false;
     private static final String NYNU_VPN_JW_CAS =
             "https://vpn.nynu.edu.cn/http/77726476706e69737468656265737421feee52852d27265e67069ce29d51367b58d2/nysfjw/caslogin?loflag=12";
-    private static final String NYNU_VPN_POWER_ENTRY =
-            "https://vpn.nynu.edu.cn/https/77726476706e69737468656265737421f4fc0f923e3e7d1e7b0c9ce29b5b/outIndex/power";
 
     /**
      * 「整页装进屏幕」的那段脚本（2026-10-28，用户截图：「打开时的比例很奇怪」）。
@@ -753,9 +746,7 @@ public class WebActivity extends Activity {
             if (t != null) title = t.trim();
             // 没带这个 extra 时 getBooleanExtra 回 false，所以默认值要写 true
             warn = it.getBooleanExtra(EXTRA_WARN, true);
-            String goalVal = it.getStringExtra(EXTRA_GOAL);
-            goalEams = GOAL_EAMS.equals(goalVal);
-            goalPower = GOAL_POWER.equals(goalVal);
+            goalEams = GOAL_EAMS.equals(it.getStringExtra(EXTRA_GOAL));
         }
         // 只放行 http/https。别的 scheme（file: / intent: / javascript:）一律不接 ——
         // 这个 Activity 的入口是「门户返回的一串 URL」，那串东西不是我们能控制的。
@@ -770,11 +761,6 @@ public class WebActivity extends Activity {
                 && !url.toLowerCase(java.util.Locale.ROOT).contains("nysyjw.nynu.edu.cn")) {
             try {
                 Toast.makeText(this, "登录 WebVPN 后点击进入「教务系统」，进入首页将自动返回同步",
-                        Toast.LENGTH_LONG).show();
-            } catch (Throwable ignored) { }
-        } else if (goalPower && url.toLowerCase(java.util.Locale.ROOT).contains("vpn.nynu.edu.cn")) {
-            try {
-                Toast.makeText(this, "登录 WebVPN 后将自动进入电费页面",
                         Toast.LENGTH_LONG).show();
             } catch (Throwable ignored) { }
         }
@@ -1007,23 +993,31 @@ public class WebActivity extends Activity {
         // 学校有些站还是 http，里面又引了 https 的资源，或者反过来。
         // 用 COMPATIBILITY 而不是 NEVER_ALLOW：后者会让这些页面白屏。
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        s.setUserAgentString(s.getUserAgentString() + MainActivity.UA_TAG);
+        // 🔴 别让系统替这些站「自动转深色」（2026-11-18 真机截图撞到的）。
+        //    targetSdk 33 + Android 13 起，WebView 会跟着系统深色模式对**所有**
+        //    站点套一层算法反色。学校的站一个都没做 `prefers-color-scheme`，
+        //    结果是一半深一半浅：example.com 上实测正文变成深灰压深灰，
+        //    **几乎读不出字**；表格式页面更糟（边框消失、白底图片变成黑块）。
+        //    这里关掉 —— 页面保持它本来的样子，顶栏跟着系统走。想深色读网页
+        //    用工具箱里的「夜间模式」（那是我们自己控制的 invert，图片会转回来）。
+        //    API 33 有新名字，29~32 只有废弃的 setForceDark；两条都要守版本，
+        //    否则在 6.x/7.x 上会 NoSuchMethodError。
         if (Build.VERSION.SDK_INT >= 33) {
             s.setAlgorithmicDarkeningAllowed(false);
         } else if (Build.VERSION.SDK_INT >= 29) {
             s.setForceDark(WebSettings.FORCE_DARK_OFF);
         }
-        boolean isPowerTarget = goalPower || isPowerRelatedUrl(url);
-        if (isPowerTarget) {
-            // 随行校园（dk.nynu.edu.cn）与 WrdVPN 为移动 H5，保留纯净系统手机 UA，避免被 WAF/路由拦截成 403
-            mobileUA = s.getUserAgentString();
-            applyMode(false, false);
-        } else {
-            s.setUserAgentString(s.getUserAgentString() + MainActivity.UA_TAG);
-            // 手机版 UA 留一份：切模式时用它改回来（理由见 mobileUA 的注释）。
-            mobileUA = s.getUserAgentString();
-            int saved = getSharedPreferences(PREF, MODE_PRIVATE).getInt(prefModeKey(url), -1);
-            applyMode(saved == 1 || (saved == -1 && defaultDesktop(url)), false);
-        }
+        // 手机版 UA 留一份：切模式时用它改回来（理由见 mobileUA 的注释）。
+        mobileUA = s.getUserAgentString();
+        // 默认给哪种模式：
+        //   - 用户手动选过 ⇒ 听用户的（`PREF_MODE`，-1 表示没选过）；
+        //   - 没选过 ⇒ 「要登录的办事系统」给**电脑版**（教务/请假/学生信息
+        //     本来就是桌面布局，手机版下右栏被挤成一条缝）；
+        //     学习通和公开站（公告正文、百科，`warn == false`）给**手机版**
+        //     —— 它们本来就是给手机做的，硬上桌面版只会字更小。
+        int saved = getSharedPreferences(PREF, MODE_PRIVATE).getInt(prefModeKey(url), -1);
+        applyMode(saved == 1 || (saved == -1 && defaultDesktop(url)), false);
 
         // 🔴 顺序不能反：先开、再灌。反了的话 setCookie 静默丢弃，
         //    表现是「网页照样弹登录页」，看起来像身份证过期。
@@ -1081,10 +1075,6 @@ public class WebActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView v, String u, Bitmap fav) {
-                if (goalPower && maybeFinishPowerWithIntercept(u)) {
-                    try { v.stopLoading(); } catch (Throwable ignored) { }
-                    return;
-                }
                 prog.setVisibility(View.VISIBLE);
                 prog.setProgress(0);
                 // 新的一轮加载开始了：先当它没事，真失败会在 onReceivedError 里翻牌。
@@ -1179,26 +1169,6 @@ public class WebActivity extends Activity {
                             }
                         }, 300);
                     }
-                    return;
-                }
-                if (goalPower && maybeFinishPowerWithIntercept(u)) {
-                    return;
-                }
-                if (goalPower && isPowerHome(u)) {
-                    String powerBase = extractPowerBase(u);
-                    persistBack("https://authserver.nynu.edu.cn/authserver/");
-                    persistBack("https://dk.nynu.edu.cn/");
-                    if (powerBase != null && !powerBase.isEmpty()) {
-                        String origin = originOf(powerBase);
-                        if (!origin.isEmpty()) persistBack(origin);
-                        persistBack(powerBase + "/");
-                    }
-                    try {
-                        Intent res = new Intent();
-                        res.putExtra(RESULT_POWER_BASE, powerBase == null ? "" : powerBase);
-                        setResult(RESULT_OK, res);
-                    } catch (Throwable ignored) { }
-                    finish();
                     return;
                 }
                 if (goalEams && isEamsHome(u)) {
@@ -1319,11 +1289,7 @@ public class WebActivity extends Activity {
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
-                String u = req.getUrl().toString();
-                if (goalPower && maybeFinishPowerWithIntercept(u)) {
-                    return true;
-                }
-                return handleUrl(u);
+                return handleUrl(req.getUrl().toString());
             }
         });
 
@@ -2256,19 +2222,17 @@ public class WebActivity extends Activity {
      *     （左下角一大块空白、控件是没样式的原生输入框）。
      *     它自己的 `aAppPage/index.aspx` 是**响应式**的，手机 UA 下面是新版界面。
      */
-    private static boolean isPowerRelatedUrl(String url) {
-        if (url == null || url.isEmpty()) return false;
-        String u = url.toLowerCase(java.util.Locale.ROOT);
-        return u.contains("dk.nynu.edu.cn")
-                || u.contains("f4fc0f923e3e7d1e7b0c9ce29b5b")
-                || u.contains("/outindex/power")
-                || u.contains("/member/power");
-    }
-
     private static boolean defaultDesktop(String url) {
         String u = url == null ? "" : url.toLowerCase(java.util.Locale.ROOT);
+        // 🔴 2026-11-29 用户：「在 APP 打开学习通作业时默认是打开题号列表」。
+        //    两个原因叠在一起，这是第一个：**这个方法漏了一条学习通**（上面
+        //    那段注释一直写着「学习通给手机版」，代码里却没有对应的 return），
+        //    于是作业页按桌面排版打开 —— 左题目 70.8% + 右答题卡 29.2%。
+        //    学习通整站本来就是给手机做的（它自己都有 App），给它桌面 UA
+        //    只会拿到窄栏、小字、要左右滑的版面。
+        //    ⚠️ 判据 `check_webview_fit` [11b] 只咬「有个站点返回 false」，
+        //    加这一条不会让它变绿得更假 —— 它是**真的**多了一个站点。
         if (u.contains("chaoxing.com")) return false;
-        if (isPowerRelatedUrl(u) || u.contains("vpn.nynu.edu.cn")) return false;
         // 统一支付平台（缴费 / 电费充值）：手机版是新的，电脑版是老的
                 // 学校自己做的那些 H5（学工 ydxg、第二课堂 dektydd、签到管家 qdgj、
         // 电子签章 dzqz）：它们**按 UA 分设备**，给电脑版 UA 就进桌面路由。
@@ -3455,68 +3419,6 @@ public class WebActivity extends Activity {
     }
 
     /** 已登录到南阳师范学院 WrdVPN 门户首页（非登录页、非 /authserver/、非 /nysfjw/）。 */
-    /** 拦截 WebVPN 首页或带 ticket 的 /outIndex/power，立即关窗交给 NativeBridge.powerExchange 换票，避免 WebView 触发 Nginx 403。 */
-    private boolean maybeFinishPowerWithIntercept(String u) {
-        if (u == null || u.isEmpty() || powerAutoJumped) return false;
-        String low = u.toLowerCase(java.util.Locale.ROOT);
-        if (low.contains("authserver.nynu.edu.cn/authserver/login")
-                || low.contains("vpn.nynu.edu.cn/login")
-                || low.contains("cas_login=true")) {
-            return false;
-        }
-        String result = "";
-        if (low.contains("/outindex/power") && low.contains("ticket=")) {
-            result = "ticket:" + u;
-        } else if (isNynuVpnPortalHome(u)) {
-            result = "vpn:" + NYNU_VPN_POWER_ENTRY;
-        } else {
-            return false;
-        }
-        powerAutoJumped = true;
-        persistBack("https://authserver.nynu.edu.cn/authserver/");
-        persistBack("https://vpn.nynu.edu.cn/");
-        persistBack("https://dk.nynu.edu.cn/");
-        try {
-            Intent res = new Intent();
-            res.putExtra(RESULT_POWER_BASE, result);
-            setResult(RESULT_OK, res);
-        } catch (Throwable ignored) { }
-        finish();
-        return true;
-    }
-
-    /** 从 /member/power 地址提取基址（直连：https://dk.nynu.edu.cn；WebVPN：https://vpn.nynu.edu.cn/https/...）。 */
-    private static String extractPowerBase(String u) {
-        if (u == null || u.isEmpty()) return "";
-        String clean = u;
-        int q = clean.indexOf('?');
-        if (q >= 0) clean = clean.substring(0, q);
-        int h = clean.indexOf('#');
-        if (h >= 0) clean = clean.substring(0, h);
-        String low = clean.toLowerCase(java.util.Locale.ROOT);
-        int idx = low.indexOf("/member/power");
-        if (idx < 0) return "";
-        return clean.substring(0, idx);
-    }
-
-    private boolean isPowerHome(String u) {
-        if (u == null || u.isEmpty()) return false;
-        String s = u.toLowerCase(java.util.Locale.ROOT);
-        if (s.indexOf("authserver.nynu.edu.cn") >= 0) return false;
-        if (s.indexOf("ticket=") >= 0 || s.indexOf("outindex/power") >= 0
-                || s.indexOf("vpn.nynu.edu.cn/login") >= 0 || s.indexOf("cas_login=true") >= 0
-                || s.indexOf("/users/sign_in") >= 0 || s.indexOf("wrdvpn/login") >= 0) {
-            return false;
-        }
-        String host = hostOfUrl(u);
-        String startHost = hostOfUrl(startUrl);
-        boolean allowedHost = host.equals("dk.nynu.edu.cn")
-                || host.equals("nynu.edu.cn") || host.endsWith(".nynu.edu.cn")
-                || (!startHost.isEmpty() && host.equals(startHost));
-        if (!allowedHost) return false;
-        return s.indexOf("/member/power") >= 0;
-    }
-
     private static boolean isNynuVpnPortalHome(String u) {
         if (u == null || u.isEmpty()) return false;
         String low = u.toLowerCase(java.util.Locale.ROOT);
