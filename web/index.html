@@ -638,7 +638,7 @@
         <button type="button" class="mc-rc" id="wtRcOpen" aria-expanded="false" hidden><span>充值</span></button>
       </div>
 
-      <!-- 南师通：三个一级大按键（饮水机 / 取快递 / 空调电量） -->
+      <!-- 南师通：三个一级大按键（饮水机 / 取快递 / U净洗衣，已移除空调电量） -->
       <div class="nst-biglist" id="nstBigList">
         <button type="button" class="nst-bigbtn" id="nstWaterBtn" aria-expanded="false">
           <span class="nst-bigico nst-ico-water" aria-hidden="true">
@@ -691,6 +691,21 @@
               </div>
               <div id="wtBillBox" hidden>
                 <div class="wtboxin">
+                  <div class="wtbstats" id="wtBillStats" hidden>
+                    <div class="wtbs">
+                      <span class="wtbs-k">今日喝水</span>
+                      <b class="wtbs-v" id="wtStatVol">—</b>
+                    </div>
+                    <div class="wtbs">
+                      <span class="wtbs-k">今日花费</span>
+                      <b class="wtbs-v" id="wtStatDay">—</b>
+                    </div>
+                    <div class="wtbs">
+                      <span class="wtbs-k">当月花费</span>
+                      <b class="wtbs-v" id="wtStatMonth">—</b>
+                    </div>
+                  </div>
+                  <p class="tip note wtbs-note" id="wtBillStatNote" hidden></p>
                   <div id="wtBills"></div>
                   <p class="tip note" id="wtBillTip" hidden></p>
                   <button class="btn block" id="wtBillMore" hidden>加载更多</button>
@@ -782,13 +797,13 @@
           <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
         </button>
 
-        <button type="button" class="nst-bigbtn" id="nstElecBtn">
-          <span class="nst-bigico nst-ico-elec" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M13 2.5 5 13h6l-1 8.5 8-10.5h-6l1-8.5z"/></svg>
+        <button type="button" class="nst-bigbtn" id="wsEnter">
+          <span class="nst-bigico nst-ico-wash" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="3.6" y="3.4" width="16.8" height="17.2" rx="3.6"/><circle cx="12" cy="13.2" r="4.6"/><path d="M7.4 7.2h2.2"/><path d="M13.6 7.2h3"/></svg>
           </span>
           <span class="nst-bigtxt">
-            <b>空调电量</b>
-            <i>前往微信小程序查询与充值</i>
+            <b>U净洗衣</b>
+            <i>查看状态 · 扫码预约 · 支付宝付款</i>
           </span>
           <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
         </button>
@@ -997,17 +1012,7 @@
               —— 点进去一眼就看到的事，不必提前背下来。
            🔴 「学校应用」为什么不挪进校园服务页：那一页零余量
               （内容 594 / 可用 594），加九格要滑 400px。 -->
-      <div class="cpchips" id="cpChips">
-        <button type="button" class="cpchip" id="wsEnter">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="3.6" y="3.4" width="16.8" height="17.2" rx="3.6"/>
-            <circle cx="12" cy="13.2" r="4.6"/>
-            <path d="M7.4 7.2h2.2"/>
-            <path d="M13.6 7.2h3"/>
-          </svg>
-          <span>U净洗衣</span>
-        </button>
-      </div>
+      <div class="cpchips" id="cpChips" hidden style="display:none !important"></div>
 
     </div>
   </section>
@@ -1127,7 +1132,7 @@
            不然用户会以为功能坏了（而其实只是少点了一个开关）。 -->
       <div class="card pcperm" id="pcPerm" hidden>
         <p class="pcperm-t">还差一步：打开通知使用权</p>
-        <p class="pcperm-s">开了之后，驿站发来的短信和微信推送里的取件码会自动收进来。不开就收不到，但手动贴一条也能用。</p>
+        <p class="pcperm-s">开了之后，短信、微信推送，以及菜鸟/拼多多/淘宝/京东/顺丰/丰巢/极兔等 App 的到站通知都会自动收进来（需在对应 App 里开启通知且显示消息详情）。</p>
         <button class="btn primary block" id="pcPermGo">去开启</button>
       </div>
 

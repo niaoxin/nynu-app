@@ -9823,3 +9823,24 @@ html.wk-nooe .g-block[data-par] .bt { padding-right: 0; }
 html[data-theme="dark"] .uj-badge.ok { color: #30D158; }
 html[data-theme="dark"] .uj-badge.warn { color: #FF9F0A; }
 html[data-theme="dark"] .uj-badge.bad { color: #FF453A; }
+
+/* ==================== 功能页饮水消费统计 & U净大按钮图标 ==================== */
+.nst-ico-wash { background: rgba(88, 86, 214, .13); color: #5856D6; }
+.wtbstats {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  margin: 4px 0 10px;
+}
+.wtbs {
+  background: var(--fill); border-radius: 11px; padding: 10px 8px;
+  text-align: center; display: flex; flex-direction: column; gap: 3px;
+}
+.wtbs-k { font-size: calc(11px*var(--fs-k,1)); color: var(--sub); }
+.wtbs-v {
+  font-size: calc(15px*var(--fs-k,1)); font-weight: 700; color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.wtbs-note { margin: 0 0 8px !important; font-size: calc(11px*var(--fs-k,1)); }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) .nst-ico-wash { color: #7D7AFF; }
+}
+html[data-theme="dark"] .nst-ico-wash { color: #7D7AFF; }

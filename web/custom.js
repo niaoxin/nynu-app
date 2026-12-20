@@ -472,8 +472,7 @@
      （没登录的提示 + 登录后的设备），它们必须一起动、一起留位置。 */
   var CAMPUS = [
     { k: 'pair', n: '饮水余额', s: '顶部余额卡片', ids: ['cpPair'] },
-    { k: 'biglist', n: '饮水机 · 取快递 · 空调电量', s: '三个主要功能入口', ids: ['nstBigList'] },
-    { k: 'chips', n: 'U净洗衣', s: '底部小入口', ids: ['cpChips'] }
+    { k: 'biglist', n: '饮水机 · 取快递 · U净洗衣', s: '三个主要功能入口', ids: ['nstBigList'] }
   ];
 
   function campusOrder(layout) {

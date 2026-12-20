@@ -8655,13 +8655,29 @@
         var dd = (it.data && typeof it.data === 'object') ? it.data : {};
         var dv = (it.dev && typeof it.dev === 'object') ? it.dev : {};
         var did = dv.id || it.did || dd.did || dd.deviceId || '';
+        // 提取水量字段（若平台返回毫升/升则保留，取不到保持 null，绝不瞎编）
+        var volMl = null;
+        var rawVol = it.flow != null ? it.flow : (dd.flow != null ? dd.flow : (it.water != null ? it.water : (dd.water != null ? dd.water : (it.volume != null ? it.volume : (dd.volume != null ? dd.volume : (it.qty != null ? it.qty : dd.qty))))));
+        if (rawVol != null && rawVol !== '' && isFinite(Number(rawVol)) && Number(rawVol) > 0) {
+          var vn = Number(rawVol);
+          // 常见单位：<= 20 通常是升（L），> 20 通常是毫升（mL）
+          volMl = vn <= 20 ? Math.round(vn * 1000) : Math.round(vn);
+        }
+        var rawMsg = String(it.msg || '').trim();
+        if (volMl == null && rawMsg) {
+          var mlM = rawMsg.match(/(\d+(?:\.\d+)?)\s*(?:ml|mL|ML|毫升)/);
+          var lM = !mlM && rawMsg.match(/(\d+(?:\.\d+)?)\s*(?:[lL]|升)/);
+          if (mlM) volMl = Math.round(Number(mlM[1]));
+          else if (lM) volMl = Math.round(Number(lM[1]) * 1000);
+        }
         out.push({
           id: String(it.id || '').trim(),
           at: wMs(it.utime || it.ctime),
           money: wNum(it.payment),
           did: String(did).trim(),
           kind: wInt(it.type),
-          msg: String(it.msg || '').trim()
+          msg: rawMsg,
+          volMl: volMl
         });
       }
       var total = null;

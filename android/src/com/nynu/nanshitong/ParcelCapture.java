@@ -71,7 +71,9 @@ final class ParcelCapture {
             "mms", "messaging", "sms",
             "tencent.mm",
             "cainiao", "pinduoduo", "jingdong", "taobao", "aweme",
-            "com.sf", "fengchao",
+            "com.sf", "fengchao", "fcbox",
+            "jtexpress", "zto", "sto", "yto", "yunda", "chinapost", "ems",
+            "vipshop", "gifmaker",
     };
 
     private ParcelCapture() {

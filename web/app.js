@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.16';
-const APP_CODE = 17;
+const APP_VERSION = '0.1.17';
+const APP_CODE = 18;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -25439,9 +25439,71 @@ function billMoneyText(b, withSign) {
   return (billIsIn(b) ? '+' : '−') + '¥' + abs;
 }
 
+function wtBillStats(items) {
+  const now = new Date();
+  const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+  let dayCount = 0, dayMoney = 0, dayVolMl = 0, dayHasVol = false;
+  let monthMoney = 0, monthCount = 0, monthHasMoney = false, dayHasMoney = false;
+  for (let i = 0; i < items.length; i++) {
+    const b = items[i];
+    if (!b || !b.at || billIsIn(b)) continue;
+    const dt = new Date(b.at);
+    if (isNaN(dt.getTime())) continue;
+    const inMonth = dt.getFullYear() === y && dt.getMonth() === m;
+    if (!inMonth) continue;
+    monthCount++;
+    const hasMoney = (typeof b.money === 'number' && isFinite(b.money));
+    if (hasMoney) { monthMoney += Math.abs(b.money); monthHasMoney = true; }
+    if (dt.getDate() === d) {
+      dayCount++;
+      if (hasMoney) { dayMoney += Math.abs(b.money); dayHasMoney = true; }
+      if (typeof b.volMl === 'number' && isFinite(b.volMl) && b.volMl > 0) {
+        dayVolMl += b.volMl;
+        dayHasVol = true;
+      }
+    }
+  }
+  return { dayCount, dayMoney, dayHasMoney, dayVolMl, dayHasVol, monthCount, monthMoney, monthHasMoney };
+}
+
+function wtFmtVol(ml, cnt) {
+  if (ml > 0) return ml >= 1000 ? (ml / 1000).toFixed(2) + ' L' : Math.round(ml) + ' mL';
+  return cnt + ' 次';
+}
+
 function wtPaintBills() {
   const box = $('wtBills'), tip = $('wtBillTip'), more = $('wtBillMore');
   const items = Array.isArray(WT.bills) ? WT.bills : [];
+  const stats = wtBillStats(items);
+
+  const stBox = $('wtBillStats'), stNote = $('wtBillStatNote');
+  if (stBox) {
+    if (!WT.billsLoaded || (!items.length && !WT.billErr)) {
+      stBox.hidden = true;
+      if (stNote) stNote.hidden = true;
+    } else {
+      stBox.hidden = false;
+      if ($('wtStatVol')) $('wtStatVol').textContent = stats.dayCount ? wtFmtVol(stats.dayVolMl, stats.dayCount) : '0 次';
+      if ($('wtStatDay')) $('wtStatDay').textContent = stats.dayHasMoney ? '¥' + stats.dayMoney.toFixed(2) : (stats.dayCount ? '—' : '¥0.00');
+      if ($('wtStatMonth')) $('wtStatMonth').textContent = stats.monthHasMoney ? '¥' + stats.monthMoney.toFixed(2) : (stats.monthCount ? '—' : '¥0.00');
+      if (stNote) {
+        const notes = [];
+        if (stats.dayCount > 0 && !stats.dayHasVol) notes.push('慧生活账单未返回水量字段，暂按接水次数统计');
+        if (WT.billsMore) {
+          const oldest = items[items.length - 1];
+          const now = new Date();
+          if (oldest && oldest.at) {
+            const odt = new Date(oldest.at);
+            if (odt.getFullYear() === now.getFullYear() && odt.getMonth() === now.getMonth()) {
+              notes.push('当月统计基于已加载的 ' + items.length + ' 条记录，点「加载更多」可补全');
+            }
+          }
+        }
+        stNote.hidden = !notes.length;
+        stNote.textContent = notes.join('；');
+      }
+    }
+  }
 
   box.innerHTML = items.map((b) => {
     // 🔴 进账 +（绿）、消费 −（红）：扫一眼就知道哪一条是钱回来了。
@@ -25479,7 +25541,7 @@ function wtPaintBills() {
     tip.textContent = '';
   }
 
-  // 收起时右边那行字：最近一条。不展开也知道刚被扣了多少。
+  // 收起时右边那行字：今日 / 当月花费摘要。
   // 🔴 没读到就说「没读到」，不许写成 ¥0.00 或空着 —— 空着像是「今天没花钱」。
   const brief = $('wtBillBrief');
   if (WT.billErr && !WT.expired) {
@@ -25490,10 +25552,9 @@ function wtPaintBills() {
   } else if (!items.length) {
     brief.textContent = '还没有记录';
   } else {
-    const b = items[0];
-    const money = (typeof b.money === 'number' && isFinite(b.money))
-      ? billMoneyText(b, true) : '金额没读到';
-    brief.textContent = (b.at ? money + ' · ' + agoText(b.at / 1000) : money);
+    const dStr = stats.dayHasMoney ? '¥' + stats.dayMoney.toFixed(2) : '¥0.00';
+    const mStr = stats.monthHasMoney ? '¥' + stats.monthMoney.toFixed(2) : '¥0.00';
+    brief.textContent = '今日 ' + dStr + ' · 本月 ' + mStr;
   }
 }
 
@@ -25515,6 +25576,26 @@ async function wtLoadBills(more) {
       WT.billsMore = !!r.more;
       WT.billErr = '';
       WT.billsLoaded = true;
+      // 首次加载时自动多拉最多 4 页（仅限仍在当月内），确保当月花费尽量准确
+      if (!more && WT.billsMore && WT.bills.length) {
+        const now = new Date();
+        let extra = 0;
+        while (WT.billsMore && extra < 4) {
+          const last = WT.bills[WT.bills.length - 1];
+          if (!last || !last.at) break;
+          const ldt = new Date(last.at);
+          if (ldt.getFullYear() !== now.getFullYear() || ldt.getMonth() !== now.getMonth()) break;
+          extra++;
+          const np = WT.billsPage + 1;
+          const nr = await api('/api/water/bills?page=' + np);
+          if (!nr || !nr.ok) break;
+          const ng = Array.isArray(nr.items) ? nr.items : [];
+          if (!ng.length) { WT.billsMore = false; break; }
+          WT.bills = WT.bills.concat(ng);
+          WT.billsPage = np;
+          WT.billsMore = !!nr.more;
+        }
+      }
     }
   } catch (e) {
     WT.billErr = e.message;
@@ -30697,7 +30778,7 @@ function cuPaintList(kind, box) {
   const lay = CFG.layout || (CFG.layout = {});
   const order = (lay.order && lay.order[kind]) ||
     (kind === 'campus'
-      ? ['pair', 'biglist', 'chips']
+      ? ['pair', 'biglist']
       : SCH_APPS.map((a) => a.k));
   const hide = (lay.hide && lay.hide[kind]) || [];
   const all = kind === 'campus'
