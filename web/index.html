@@ -1230,6 +1230,36 @@
         </div>
         <button type="button" class="pw-btn pw-btn-primary pw-full" id="pwSaveRoom">保存为默认宿舍</button>
       </div>
+
+      <div class="card wtpad" id="pwStatsCard">
+        <div class="pw-stats">
+          <div class="pw-stat">
+            <span class="pw-stat-lbl" id="pwStatDayLbl">每日消耗</span>
+            <b class="pw-stat-val" id="pwStatDay">记录中</b>
+          </div>
+          <div class="pw-stat-sep"></div>
+          <div class="pw-stat">
+            <span class="pw-stat-lbl">本月已耗</span>
+            <b class="pw-stat-val" id="pwStatMonth">记录中</b>
+          </div>
+          <div class="pw-stat-sep"></div>
+          <div class="pw-stat">
+            <span class="pw-stat-lbl">记录天数</span>
+            <b class="pw-stat-val" id="pwStatCount">0 天</b>
+          </div>
+        </div>
+        <div class="pw-stat-note" id="pwStatNote">每天自动记录 1 次，数据仅存本机</div>
+      </div>
+
+      <div class="card wtpad" id="pwHistCard">
+        <div class="pw-hist-head">
+          <h2>电费记录</h2>
+          <button type="button" class="pw-hist-clear" id="pwHistClear" hidden>清空</button>
+        </div>
+        <div class="pw-hist-list" id="pwHistList">
+          <div class="pw-hist-empty">暂无该房间的电费记录，选择房间后将自动长期保存。</div>
+        </div>
+      </div>
     </div>
   </section>
 

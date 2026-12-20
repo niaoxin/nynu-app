@@ -9862,6 +9862,24 @@ html[data-theme="dark"] .nst-ico-wash { color: #7D7AFF; }
 .pw-field { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .pw-field label { font-size: 12px; color: var(--sub); font-weight: 600; }
 .pw-select { width: 100%; height: 42px; padding: 0 12px; border-radius: 12px; border: 0.5px solid var(--line); background: var(--row-bg); color: var(--text); font-size: 14px; }
+.pw-stats { display: flex; align-items: center; }
+.pw-stat { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 2px 4px; }
+.pw-stat-sep { width: 0.5px; height: 32px; background: var(--line); }
+.pw-stat-lbl { font-size: 11px; color: var(--sub); }
+.pw-stat-val { font-size: 15px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.pw-stat-note { margin-top: 10px; font-size: 11px; color: var(--sub); text-align: center; line-height: 1.45; }
+.pw-hist-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.pw-hist-head h2 { margin: 0; }
+.pw-hist-clear { border: 0; background: transparent; color: var(--sub); font-size: 12px; padding: 4px 6px; cursor: pointer; }
+.pw-hist-list { display: flex; flex-direction: column; }
+.pw-hist-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 0.5px solid var(--line); font-size: 13px; font-variant-numeric: tabular-nums; }
+.pw-hist-row:first-child { border-top: 0; }
+.pw-hist-date { color: var(--sub); min-width: 84px; }
+.pw-hist-rem { color: var(--text); font-weight: 600; flex: 1; text-align: right; }
+.pw-delta { min-width: 86px; text-align: right; font-size: 12px; color: var(--accent-ink); font-weight: 600; }
+.pw-delta-add { color: #15803d; }
+.pw-delta-muted { color: var(--sub); font-weight: 500; }
+.pw-hist-empty { font-size: 12px; color: var(--sub); padding: 8px 0 4px; }
 
 /* ==================== 饮水机独立页面优化 ==================== */
 .wtstat-card { padding: 12px !important; }

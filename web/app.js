@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.26';
-const APP_CODE = 27;
+const APP_VERSION = '0.1.27';
+const APP_CODE = 28;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -3684,6 +3684,9 @@ function switchTab(name) {
   // U净洗衣（移植自 MIT 开源项目 JasonBeam/campus-daily）
   if (name === 'wash') { if (window.Ujing) Ujing.enter(); }
   if (name === 'power') { if (window.Power) Power.enter(); }
+  if (name === 'campus' && window.Power) {
+    setTimeout(() => { if (window.Power) { Power.updateBrief(); Power.autoCheckDaily(); } }, 400);
+  }
   // 校园服务（二级页）：门户 / 一卡通 / 办事入口。原来的 `#cpMoreBox` 就在这一页上。
   if (name === 'services') renderServices();
   // 校历纯本地计算，没有网络，每次进来重画一遍就行（跨零点后周次会变）

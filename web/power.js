@@ -10,12 +10,17 @@
      POST <base>/member/power/floor      (schoolId, areaId, buildId, compCode)
      POST <base>/member/power/rooms      (schoolId, areaId, buildId, compCode, floorId)
           rooms[].value 格式为 "roomId,剩余电量"
+   - 长期记录：按房间在本地保存每日剩余电量快照（最多保留 365 天，每天 1 条），
+     基于相邻记录差值计算日消耗 / 本月累计消耗，自动识别充值上涨避免负值失真。
    - 充值操作仅跳转官方网页，不在本地构造支付参数。
    ------------------------------------------------------------------ */
 (function (win) {
   'use strict';
 
   var STORE_KEY = 'nst.power.v1';
+  var HIST_KEY = 'nst.power.hist.v1';
+  var AUTO_TRY_KEY = 'nst.power.autotried.v1';
+  var MAX_DAYS = 365;
   var SCHOOL_ID = '4';
   var DIRECT_BASE = 'https://dk.nynu.edu.cn';
   var DIRECT_LOGIN = 'https://authserver.nynu.edu.cn/authserver/login?service=' +
@@ -29,12 +34,14 @@
     channel: '',       // 'vpn' | 'direct'
     loggedIn: false,
     busy: false,
+    autoRunning: false,
     areas: [],
     buildings: [],
     floors: [],
     rooms: [],
-    saved: null,       // { areaId, areaName, buildId, compCode, buildName, floorId, floorName, roomId, roomName, lastRem, lastAt, channel, base }
+    saved: null,
     curRoomRem: '',
+    curRoomKey: '',
     inited: false,
     err: ''
   };
@@ -43,6 +50,26 @@
 
   function toastMsg(msg, ms) {
     if (typeof win.toast === 'function') win.toast(msg, ms);
+  }
+
+  function todayKey(ts) {
+    var d = ts ? new Date(ts) : new Date();
+    var y = d.getFullYear();
+    var m = ('0' + (d.getMonth() + 1)).slice(-2);
+    var day = ('0' + d.getDate()).slice(-2);
+    return y + '-' + m + '-' + day;
+  }
+
+  function dayDiff(d1, d2) {
+    var t1 = Date.parse(d1 + 'T00:00:00');
+    var t2 = Date.parse(d2 + 'T00:00:00');
+    if (isNaN(t1) || isNaN(t2)) return 0;
+    return Math.round((t2 - t1) / 86400000);
+  }
+
+  function roomKeyOf(obj) {
+    if (!obj || !obj.areaId || !obj.buildId || !obj.roomId) return '';
+    return [obj.areaId, obj.buildId, obj.compCode || '', obj.floorId || '', obj.roomId].join('|');
   }
 
   function loadSaved() {
@@ -59,6 +86,138 @@
       else win.localStorage.removeItem(STORE_KEY);
     } catch (e) { /* ignore */ }
     updateBrief();
+  }
+
+  function loadAllHist() {
+    try {
+      var raw = win.localStorage.getItem(HIST_KEY);
+      var parsed = raw ? JSON.parse(raw) : {};
+      return (parsed && typeof parsed === 'object') ? parsed : {};
+    } catch (e) { return {}; }
+  }
+
+  function saveAllHist(map) {
+    try { win.localStorage.setItem(HIST_KEY, JSON.stringify(map || {})); }
+    catch (e) { /* ignore */ }
+  }
+
+  function parseNum(v) {
+    var n = parseFloat(String(v == null ? '' : v).replace(/[^\d.\-]/g, ''));
+    return isNaN(n) ? null : n;
+  }
+
+  /** 记录某房间当日剩余电量（同一天重复查询仅更新当日最新读数，保留最近 365 天）。 */
+  function recordSnapshot(roomInfo, remRaw, ts) {
+    var key = roomKeyOf(roomInfo);
+    var val = parseNum(remRaw);
+    if (!key || val === null) return false;
+    var now = ts || Date.now();
+    var dk = todayKey(now);
+    var all = loadAllHist();
+    var list = Array.isArray(all[key]) ? all[key] : [];
+    var found = false;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].d === dk) {
+        list[i].rem = Math.round(val * 100) / 100;
+        list[i].ts = now;
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      list.push({ d: dk, rem: Math.round(val * 100) / 100, ts: now });
+    }
+    list.sort(function (a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0); });
+    if (list.length > MAX_DAYS) {
+      list = list.slice(list.length - MAX_DAYS);
+    }
+    all[key] = list;
+    saveAllHist(all);
+    return true;
+  }
+
+  function getRoomHist(roomKey) {
+    if (!roomKey) return [];
+    var all = loadAllHist();
+    var list = Array.isArray(all[roomKey]) ? all[roomKey].slice() : [];
+    list.sort(function (a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0); });
+    return list;
+  }
+
+  function clearRoomHist(roomKey) {
+    if (!roomKey) return;
+    var all = loadAllHist();
+    if (Object.prototype.hasOwnProperty.call(all, roomKey)) {
+      delete all[roomKey];
+      saveAllHist(all);
+    }
+  }
+
+  /** 计算某个房间的日消耗、本月消耗与逐日明细（忽略充值上涨跳变）。 */
+  function computeStats(roomKey, nowTs) {
+    var list = getRoomHist(roomKey);
+    var curMonth = todayKey(nowTs).slice(0, 7);
+    var days = list.length;
+    var rows = [];
+    var monthUsed = 0;
+    var monthSpanDays = 0;
+    var monthHasRecharge = false;
+    var latestDelta = null; // { value, perDay, span, recharged }
+
+    for (var i = 0; i < list.length; i++) {
+      var cur = list[i];
+      if (i === 0) {
+        rows.push({ d: cur.d, rem: cur.rem, ts: cur.ts, kind: 'first', diff: 0, span: 0 });
+        continue;
+      }
+      var prev = list[i - 1];
+      var span = Math.max(1, dayDiff(prev.d, cur.d));
+      var drop = Math.round((prev.rem - cur.rem) * 100) / 100;
+      if (drop < 0) {
+        rows.push({ d: cur.d, rem: cur.rem, ts: cur.ts, kind: 'recharge', diff: Math.abs(drop), span: span });
+        if (cur.d.slice(0, 7) === curMonth) monthHasRecharge = true;
+        if (i === list.length - 1) {
+          latestDelta = { value: Math.abs(drop), perDay: null, span: span, recharged: true };
+        }
+      } else {
+        rows.push({ d: cur.d, rem: cur.rem, ts: cur.ts, kind: 'use', diff: drop, span: span });
+        if (cur.d.slice(0, 7) === curMonth) {
+          monthUsed += drop;
+          monthSpanDays += span;
+        }
+        if (i === list.length - 1) {
+          latestDelta = { value: drop, perDay: drop / span, span: span, recharged: false };
+        }
+      }
+    }
+    monthUsed = Math.round(monthUsed * 100) / 100;
+    var monthEst = null;
+    if (monthSpanDays >= 2 && monthUsed >= 0) {
+      var dObj = nowTs ? new Date(nowTs) : new Date();
+      var daysInMonth = new Date(dObj.getFullYear(), dObj.getMonth() + 1, 0).getDate();
+      monthEst = Math.round((monthUsed / monthSpanDays) * daysInMonth * 10) / 10;
+    }
+
+    rows.reverse(); // 最新在最前
+    return {
+      days: days,
+      rows: rows,
+      latestDelta: latestDelta,
+      monthUsed: monthUsed,
+      monthSpanDays: monthSpanDays,
+      monthHasRecharge: monthHasRecharge,
+      monthEst: monthEst
+    };
+  }
+
+  function hasTodayRecord(roomKey) {
+    if (!roomKey) return false;
+    var dk = todayKey();
+    var list = getRoomHist(roomKey);
+    for (var i = list.length - 1; i >= 0; i--) {
+      if (list[i] && list[i].d === dk) return true;
+    }
+    return false;
   }
 
   function encForm(obj) {
@@ -136,7 +295,6 @@
     var r = parseJsonRes(await httpReq('GET', apiUrl, '', ref));
     if (r.ok) return { ok: true, cand: cand, areas: r.data };
     if (r.kind === 'auth') {
-      // 复用已有 CASTGC / WebVPN 会话静默换票一次
       await httpReq('GET', cand.entry, '', cand.base + '/');
       syncCookiesFor(cand.base);
       r = parseJsonRes(await httpReq('GET', apiUrl, '', ref));
@@ -207,14 +365,101 @@
     return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hh + ':' + mm;
   }
 
+  function activeRoomKey() {
+    if (S.curRoomKey) return S.curRoomKey;
+    return roomKeyOf(S.saved);
+  }
+
   function updateBrief() {
     var el = $('nstPowerBrief');
     if (!el) return;
     if (S.saved && S.saved.lastRem !== undefined && S.saved.lastRem !== '') {
-      el.textContent = (S.saved.roomName ? S.saved.roomName + ' · ' : '') + '剩余 ' + S.saved.lastRem + ' 度';
+      var st = computeStats(roomKeyOf(S.saved));
+      var extra = '';
+      if (st.latestDelta && !st.latestDelta.recharged) {
+        extra = ' · ' + (st.latestDelta.span === 1 ? '今日约 ' : '日均约 ') + st.latestDelta.perDay.toFixed(2);
+      }
+      el.textContent = (S.saved.roomName ? S.saved.roomName + ' · ' : '') + '剩 ' + S.saved.lastRem + ' 度' + extra;
     } else {
       el.textContent = '查剩余电量 · 直连 / WebVPN';
     }
+  }
+
+  function renderHistoryAndStats() {
+    var rk = activeRoomKey();
+    var st = computeStats(rk);
+    var dLbl = $('pwStatDayLbl');
+    var dVal = $('pwStatDay');
+    var mVal = $('pwStatMonth');
+    var mNote = $('pwStatNote');
+    var cVal = $('pwStatCount');
+    var listEl = $('pwHistList');
+    var clearBtn = $('pwHistClear');
+
+    if (dLbl && dVal) {
+      if (!st.latestDelta) {
+        dLbl.textContent = '每日消耗';
+        dVal.textContent = '记录中';
+      } else if (st.latestDelta.recharged) {
+        dLbl.textContent = '最近变动';
+        dVal.textContent = '已充值';
+      } else if (st.latestDelta.span === 1) {
+        dLbl.textContent = '今日消耗';
+        dVal.textContent = st.latestDelta.value.toFixed(2) + ' 度';
+      } else {
+        dLbl.textContent = '日均消耗';
+        dVal.textContent = st.latestDelta.perDay.toFixed(2) + ' 度';
+      }
+    }
+
+    if (mVal) {
+      if (st.monthSpanDays >= 1) {
+        mVal.textContent = st.monthUsed.toFixed(2) + ' 度';
+      } else {
+        mVal.textContent = '记录中';
+      }
+    }
+    if (cVal) cVal.textContent = st.days + ' 天';
+
+    if (mNote) {
+      var notes = [];
+      if (st.days < 2) {
+        notes.push('明天再次查询后自动计算每日与每月消耗');
+      } else {
+        if (st.monthEst !== null) notes.push('按当前日均估算约 ' + st.monthEst + ' 度/月');
+        if (st.monthHasRecharge) notes.push('已自动剔除充值上涨区间');
+      }
+      notes.push('每天自动记录 1 次，数据仅存本机');
+      mNote.textContent = notes.join(' · ');
+    }
+
+    if (clearBtn) clearBtn.hidden = st.rows.length === 0;
+    if (!listEl) return;
+    if (!st.rows.length) {
+      listEl.innerHTML = '<div class="pw-hist-empty">暂无该房间的电费记录，选择房间后将自动长期保存。</div>';
+      return;
+    }
+    var showRows = st.rows.slice(0, 30);
+    var html = '';
+    for (var i = 0; i < showRows.length; i++) {
+      var r = showRows[i];
+      var deltaHtml = '';
+      if (r.kind === 'first') {
+        deltaHtml = '<span class="pw-delta pw-delta-muted">首次记录</span>';
+      } else if (r.kind === 'recharge') {
+        deltaHtml = '<span class="pw-delta pw-delta-add">+' + r.diff.toFixed(2) + ' 充值</span>';
+      } else if (r.span > 1) {
+        deltaHtml = '<span class="pw-delta">-' + r.diff.toFixed(2) + '（' + r.span + '天）</span>';
+      } else {
+        deltaHtml = '<span class="pw-delta">-' + r.diff.toFixed(2) + ' 度</span>';
+      }
+      html += '<div class="pw-hist-row">' +
+        '<span class="pw-hist-date">' + r.d + '</span>' +
+        '<span class="pw-hist-rem">' + r.rem.toFixed(2) + ' 度</span>' +
+        deltaHtml +
+      '</div>';
+    }
+    listEl.innerHTML = html;
   }
 
   function renderUI() {
@@ -230,14 +475,14 @@
       chTag.textContent = S.channel === 'vpn' ? 'WebVPN' : (S.channel === 'direct' ? '校内直连' : '双通道自动');
     }
 
-    if (S.saved && S.saved.lastRem !== undefined && S.saved.lastRem !== '') {
+    if (S.curRoomRem && (!S.saved || S.curRoomKey !== roomKeyOf(S.saved))) {
+      if (balVal) balVal.textContent = S.curRoomRem;
+      if (balRoom) balRoom.textContent = '当前选中房间（点「保存为默认宿舍」长期跟踪）';
+      if (balTime) balTime.textContent = '';
+    } else if (S.saved && S.saved.lastRem !== undefined && S.saved.lastRem !== '') {
       if (balVal) balVal.textContent = S.saved.lastRem;
       if (balRoom) balRoom.textContent = [S.saved.areaName, S.saved.buildName, S.saved.roomName].filter(Boolean).join(' · ') || '已保存宿舍';
       if (balTime) balTime.textContent = S.saved.lastAt ? ('更新于 ' + formatTime(S.saved.lastAt)) : '';
-    } else if (S.curRoomRem) {
-      if (balVal) balVal.textContent = S.curRoomRem;
-      if (balRoom) balRoom.textContent = '当前选中房间（未保存默认）';
-      if (balTime) balTime.textContent = '';
     } else {
       if (balVal) balVal.textContent = '--';
       if (balRoom) balRoom.textContent = '请选择并保存宿舍';
@@ -247,6 +492,7 @@
     if (msgEl) msgEl.textContent = S.err || '';
     if (loginBox) loginBox.hidden = S.loggedIn;
     if (mainBox) mainBox.hidden = !S.loggedIn;
+    renderHistoryAndStats();
   }
 
   function fillSelect(sel, list, placeholder, getVal, getText, selectedVal) {
@@ -325,9 +571,12 @@
       var rem = String(targetVal).split(',')[1] || '';
       S.curRoomRem = rem;
       if (preset) {
+        var now = Date.now();
+        S.curRoomKey = roomKeyOf(preset);
+        recordSnapshot(preset, rem, now);
         var next = Object.assign({}, preset, {
           lastRem: rem,
-          lastAt: Date.now(),
+          lastAt: now,
           channel: S.channel,
           base: S.activeBase
         });
@@ -338,9 +587,23 @@
   }
 
   function onRoomChange() {
-    var rv = ($('pwRoom') && $('pwRoom').value) || '';
-    if (!rv) { S.curRoomRem = ''; renderUI(); return; }
-    S.curRoomRem = String(rv).split(',')[1] || '';
+    var aSel = $('pwArea'), bSel = $('pwBuild'), fSel = $('pwFloor'), rSel = $('pwRoom');
+    var rv = (rSel && rSel.value) || '';
+    if (!rv) { S.curRoomRem = ''; S.curRoomKey = ''; renderUI(); return; }
+    var rp = rv.split(',');
+    var bp = ((bSel && bSel.value) || '').split(',');
+    var rem = rp[1] || '';
+    var info = {
+      areaId: (aSel && aSel.value) || '',
+      buildId: bp[0] || '',
+      compCode: bp[1] || '',
+      floorId: (fSel && fSel.value) || '',
+      roomId: rp[0] || ''
+    };
+    S.curRoomRem = rem;
+    S.curRoomKey = roomKeyOf(info);
+    // 选中房间即记录当日电费快照（长期保留每个查过的房间记录）
+    recordSnapshot(info, rem, Date.now());
     renderUI();
   }
 
@@ -352,6 +615,7 @@
     }
     var bp = bSel.value.split(',');
     var rp = rSel.value.split(',');
+    var now = Date.now();
     var next = {
       areaId: aSel.value,
       areaName: aSel.options[aSel.selectedIndex].textContent,
@@ -363,10 +627,13 @@
       roomId: rp[0],
       roomName: rSel.options[rSel.selectedIndex].textContent,
       lastRem: rp[1] || '',
-      lastAt: Date.now(),
+      lastAt: now,
       channel: S.channel,
       base: S.activeBase
     };
+    S.curRoomKey = roomKeyOf(next);
+    S.curRoomRem = next.lastRem;
+    recordSnapshot(next, next.lastRem, now);
     saveState(next);
     renderUI();
     toastMsg('已保存默认宿舍，当前剩余 ' + (next.lastRem || '--') + ' 度');
@@ -400,6 +667,52 @@
     }
   }
 
+  /** 每天静默自动查询 1 次已保存宿舍电量（无弹窗打扰，失败至少间隔 1 小时再试）。 */
+  async function autoCheckDaily() {
+    if (S.autoRunning || S.busy) return;
+    S.saved = loadSaved();
+    var rk = roomKeyOf(S.saved);
+    if (!rk || hasTodayRecord(rk)) return;
+    var dk = todayKey();
+    try {
+      var raw = win.localStorage.getItem(AUTO_TRY_KEY);
+      if (raw) {
+        var meta = JSON.parse(raw);
+        if (meta && meta.d === dk && (Date.now() - (meta.at || 0)) < 3600 * 1000) {
+          return;
+        }
+      }
+    } catch (e) { /* ignore */ }
+    if (!win.NativeApi || typeof win.NativeApi.httpRaw !== 'function') return;
+
+    S.autoRunning = true;
+    try {
+      win.localStorage.setItem(AUTO_TRY_KEY, JSON.stringify({ d: dk, at: Date.now() }));
+      var ses = await ensureSession();
+      if (!ses.ok) return;
+      var rr = await fetchRooms(S.saved.areaId, S.saved.buildId, S.saved.compCode || '', S.saved.floorId);
+      if (!rr.ok) return;
+      var list = rr.data || [];
+      for (var i = 0; i < list.length; i++) {
+        var parts = String(list[i].value || '').split(',');
+        if (parts[0] === String(S.saved.roomId)) {
+          var rem = parts[1] || '';
+          var now = Date.now();
+          recordSnapshot(S.saved, rem, now);
+          saveState(Object.assign({}, S.saved, {
+            lastRem: rem,
+            lastAt: now,
+            channel: S.channel,
+            base: S.activeBase
+          }));
+          if ($('page-power') && !$('page-power').hidden) renderUI();
+          break;
+        }
+      }
+    } catch (e) { /* silent */ }
+    finally { S.autoRunning = false; }
+  }
+
   function openLogin(prefer) {
     var url = prefer === 'direct' ? DIRECT_LOGIN : VPN_LOGIN;
     var title = prefer === 'direct' ? '宿舍电费登录（校内直连）' : '宿舍电费登录（WebVPN）';
@@ -424,6 +737,19 @@
       return;
     }
     toastMsg('请在南师通安卓端中打开官方充值页');
+  }
+
+  async function onClearHist() {
+    var rk = activeRoomKey();
+    if (!rk) return;
+    if (typeof win.askConfirm === 'function') {
+      var ok = await win.askConfirm('清空该房间记录？', '清空后每日与每月消耗将从明天重新累计。', '清空', true);
+      if (!ok) return;
+    }
+    clearRoomHist(rk);
+    renderUI();
+    updateBrief();
+    toastMsg('已清空该房间电费记录');
   }
 
   win.__powerWeb = async function (ok, powerBase) {
@@ -456,6 +782,7 @@
     b('pwLoginDirect', 'click', function () { openLogin('direct'); });
     b('pwRecharge', 'click', openRechargePage);
     b('pwSaveRoom', 'click', saveCurrentRoom);
+    b('pwHistClear', 'click', onClearHist);
     b('pwArea', 'change', function () { onAreaChange(null); });
     b('pwBuild', 'change', function () { onBuildChange(null); });
     b('pwFloor', 'change', function () { onFloorChange(null); });
@@ -465,6 +792,7 @@
   function enter() {
     bindEvents();
     S.saved = loadSaved();
+    S.curRoomKey = roomKeyOf(S.saved);
     renderUI();
     refresh(true);
   }
@@ -472,18 +800,24 @@
   win.Power = {
     enter: enter,
     refresh: refresh,
+    autoCheckDaily: autoCheckDaily,
     updateBrief: updateBrief,
-    loadSaved: loadSaved
+    loadSaved: loadSaved,
+    recordSnapshot: recordSnapshot,
+    computeStats: computeStats,
+    getRoomHist: getRoomHist
   };
 
-  // 启动后轻量刷新功能页摘要（不发网络请求）
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () {
-      S.saved = loadSaved();
-      updateBrief();
-    });
-  } else {
+  function boot() {
     S.saved = loadSaved();
     updateBrief();
+    // 延迟 4s 静默尝试当日 1 次记录（不卡冷启动）
+    setTimeout(autoCheckDaily, 4000);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
   }
 })(window);
