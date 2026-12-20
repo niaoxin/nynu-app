@@ -35,9 +35,9 @@
     jwGradesPage: 'http://nysyjw.nynu.edu.cn/nysfjw/student/xscj.chjfb.jsp',
     jwCasLogin: 'https://authserver.nynu.edu.cn/authserver/login?service=http%3A%2F%2Fnysyjw.nynu.edu.cn%2Fnysfjw%2Fcaslogin%3Floflag%3D12',
     authBase: 'https://authserver.nynu.edu.cn/authserver',
-    // 南阳师范学院校外 WrdVPN（用户实测确认：https://vpn.nynu.edu.cn，IV/Key = wrdvpnisthebest!）
+    // 南阳师范学院校外 WrdVPN（默认开启，校内外均可统一访问；用户也可在账号管理中手动切回校内直连）
     webvpnBase: 'https://vpn.nynu.edu.cn',
-    useWebvpn: false
+    useWebvpn: true
   };
 
   var NYNU_NOTICE_SOURCES = [
@@ -84,7 +84,10 @@
             out.webvpnBase = wb || DEFAULT_CONFIG.webvpnBase;
           }
           if (typeof saved.useWebvpn === 'boolean') {
-            out.useWebvpn = saved.useWebvpn;
+            // 仅当用户曾手动切换过开关（vpnPrefSet=true）时保留 false；否则默认开启 WebVPN
+            if (saved.useWebvpn || saved.vpnPrefSet === true) {
+              out.useWebvpn = saved.useWebvpn;
+            }
           }
           if (typeof saved.jwBase === 'string' && /^https?:\/\/[^/]*nynu\.edu\.cn/i.test(saved.jwBase)) {
             out.jwBase = saved.jwBase.trim().replace(/\/+$/, '');
@@ -136,10 +139,16 @@
       }
     }
     try {
+      var prevRaw = localStorage.getItem(CONFIG_KEY);
+      var prevObj = prevRaw ? JSON.parse(prevRaw) : {};
+      var prefSet = (patch && typeof patch.vpnPrefSet === 'boolean')
+        ? patch.vpnPrefSet
+        : !!(prevObj && prevObj.vpnPrefSet);
       localStorage.setItem(CONFIG_KEY, JSON.stringify({
         jwBase: cur.jwBase,
         webvpnBase: cur.webvpnBase,
-        useWebvpn: cur.useWebvpn
+        useWebvpn: cur.useWebvpn,
+        vpnPrefSet: prefSet
       }));
       // 切换 WebVPN 主机或显式清缓存时，清掉旧代理前缀，避免请求发往旧主机
       if ((hostOf(prev.webvpnBase) !== hostOf(cur.webvpnBase)) || (patch && patch.clearWebvpnCache)) {
@@ -850,6 +859,7 @@
     if (path === '/api/nynu/config') {
       if (body && (Object.prototype.hasOwnProperty.call(body, 'webvpnBase') ||
                    Object.prototype.hasOwnProperty.call(body, 'useWebvpn') ||
+                   Object.prototype.hasOwnProperty.call(body, 'vpnPrefSet') ||
                    Object.prototype.hasOwnProperty.call(body, 'clearWebvpnCache'))) {
         var sv = saveConfig(body);
         if (sv && sv.ok) sv.webvpn = webvpnStatus();

@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.24';
-const APP_CODE = 25;
+const APP_VERSION = '0.1.25';
+const APP_CODE = 26;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -12808,8 +12808,8 @@ function accRows() {
       text: ws.useWebvpn
         ? (ws.ready
             ? ('已连接 · ' + (ws.host || 'WebVPN'))
-            : ('已开启 · ' + (ws.host || '待配置') + ' · 待登录'))
-        : '校内直连 · 点此开启校外访问',
+            : ('默认已开启 · ' + (ws.host || '待配置') + ' · 待登录'))
+        : '校内直连 · 点此切回 WebVPN',
       act: ws.useWebvpn ? '管理' : '配置',
     };
     if (jwIdx >= 0) rows.splice(jwIdx + 1, 0, vpnRow);
@@ -16813,7 +16813,7 @@ function openWebvpnSheet() {
   function saveVpnFromSheet() {
     const on = !!card.querySelector('#nstVpnToggle').checked;
     const url = card.querySelector('#nstVpnUrl').value.trim();
-    const res = NynuAdapter.saveConfig({ useWebvpn: on, webvpnBase: url });
+    const res = NynuAdapter.saveConfig({ useWebvpn: on, webvpnBase: url, vpnPrefSet: true });
     if (!res || !res.ok) {
       card.querySelector('#nstVpnTip').textContent = (res && res.error) || '保存失败';
       return null;
