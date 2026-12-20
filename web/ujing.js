@@ -156,7 +156,7 @@
     var ver = 'Android';
     var m = String(navigator.userAgent || '').match(/Android\s+([0-9.]+)/i);
     if (m) ver = 'Android ' + m[1];
-    return 'NanShiTong/0.1.18 (' + ver + ')';
+    return 'NanShiTong/0.1.19 (' + ver + ')';
   }
   function loginHeaders(clientId) {
     return {
@@ -454,17 +454,43 @@
     }
     var oid = scan.orderId ? String(scan.orderId) : '';
     if (oid === '0' || oid === 'null') oid = '';
-    // 读取真实剩余秒数（仅当服务端返回时才显示倒计时，不编造时间）
-    var remSec = null;
-    var rawRem = scan.remainTime != null ? scan.remainTime
-      : (scan.remainingTime != null ? scan.remainingTime
-      : (scan.leftTime != null ? scan.leftTime
-      : (info.remainTime != null ? info.remainTime : null)));
-    if (rawRem !== null && rawRem !== '' && isFinite(Number(rawRem)) && Number(rawRem) >= 0) {
-      remSec = Math.floor(Number(rawRem));
-    } else if (scan.endTime || scan.expectEndTime || info.endTime) {
-      var et = Date.parse(String(scan.endTime || scan.expectEndTime || info.endTime).replace(/-/g, '/'));
-      if (isFinite(et) && et > Date.now()) remSec = Math.floor((et - Date.now()) / 1000);
+    // 递归提取服务端返回的真实剩余时间（兼容别人订单在洗时的常见字段名）
+    function extractRemainSeconds(a, b) {
+      var bags = [a, b, a && a.order, b && b.order, a && a.workInfo, b && b.workInfo, a && a.deviceStatus, b && b.deviceStatus];
+      var secKeys = ['remainTime', 'remainingTime', 'leftTime', 'surplusTime', 'timeLeft', 'countdown', 'countDown', 'workRemainTime', 'residueTime', 'overplusTime'];
+      var endKeys = ['endTime', 'expectEndTime', 'estimateEndTime', 'estimatedEndTime', 'finishTime', 'stopTime', 'predictEndTime', 'planEndTime'];
+      var i, k, bag, v;
+      for (i = 0; i < bags.length; i++) {
+        bag = bags[i];
+        if (!bag || typeof bag !== 'object') continue;
+        for (k = 0; k < secKeys.length; k++) {
+          v = bag[secKeys[k]];
+          if (v !== null && v !== undefined && v !== '' && isFinite(Number(v)) && Number(v) > 0) {
+            return Math.floor(Number(v));
+          }
+        }
+        for (k = 0; k < endKeys.length; k++) {
+          v = bag[endKeys[k]];
+          if (v === null || v === undefined || v === '') continue;
+          var et = typeof v === 'number'
+            ? (v > 1e12 ? v : (v > 1e9 ? v * 1000 : NaN))
+            : Date.parse(String(v).replace(/-/g, '/'));
+          if (isFinite(et) && et > Date.now()) {
+            return Math.floor((et - Date.now()) / 1000);
+          }
+        }
+      }
+      return null;
+    }
+    var remSec = extractRemainSeconds(scan, info);
+    var safeKeys = [];
+    if (Number(scan.status) === 1 && remSec === null) {
+      try {
+        var filterKey = function (x) { return !/token|phone|mobile|user|openid|orderid|qr|secret/i.test(x); };
+        safeKeys = Object.keys(scan).filter(filterKey).map(function (x) { return 's:' + x; })
+          .concat(Object.keys(info).filter(function (x) { return filterKey(x) && x !== 'deviceWashModel'; }).map(function (x) { return 'i:' + x; }))
+          .slice(0, 24);
+      } catch (e) {}
     }
     var snap = {
       id: id,
@@ -479,6 +505,7 @@
       createEnabled: !!scan.createOrderEnabled,
       activeOrderId: oid,
       remainSeconds: remSec,
+      timeDiag: safeKeys.join(', '),
       programs: programs,
       fetchedAt: Date.now(),
     };
@@ -990,6 +1017,9 @@
             }).join('') + '</div>' +
             (snap.moduleType === 7
               ? '<label class="uj-imm"><input type="checkbox" class="uj-imm-chk"' + (S.immMode ? ' checked' : '') + '><span>付款后立刻启动（仅限联网机型试用）</span></label>'
+              : '') +
+            (isRunning && rem === null && snap.timeDiag
+              ? '<p class="tip note">服务端当前未返回剩余时间（字段：' + esc(snap.timeDiag) + '）</p>'
               : '') +
             '<div class="uj-btns">' +
               '<button type="button" class="btn primary uj-book" data-did="' + esc(d.id) + '"' + (snap.available ? '' : ' disabled') + '>' +
