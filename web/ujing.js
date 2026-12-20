@@ -125,10 +125,13 @@
         var isUjingHost = host === 'ujing.com.cn' || host.endsWith('.ujing.com.cn')
           || host === 'ujing.online' || host.endsWith('.ujing.online')
           || host === 'zhinengxiyifang.cn' || host.endsWith('.zhinengxiyifang.cn')
-          || host === 'midea.com' || host.endsWith('.midea.com');
+          || host === 'midea.com' || host.endsWith('.midea.com')
+          || host === 'littleswan.com' || host.endsWith('.littleswan.com');
         if (isUjingHost) return s;
         // 其他域名但路径/参数里带有典型 U净识别参数，也交给服务端校验
-        if (/ucqrc|washer|ujing/i.test(u.pathname) || u.searchParams.has('cd')) return s;
+        if (/ucqrc|washer|ujing|u_download/i.test(u.pathname)
+          || u.searchParams.has('cd')
+          || String(u.searchParams.get('type') || '').toLowerCase() === 'ujing') return s;
       } else if (u.protocol === 'ujing:') {
         return s;
       }
@@ -152,7 +155,7 @@
     var ver = 'Android';
     var m = String(navigator.userAgent || '').match(/Android\s+([0-9.]+)/i);
     if (m) ver = 'Android ' + m[1];
-    return 'NanShiTong/0.1.15 (' + ver + ')';
+    return 'NanShiTong/0.1.16 (' + ver + ')';
   }
   function loginHeaders(clientId) {
     return {
@@ -785,7 +788,7 @@
     match: function (text) {
       var qr = normQr(text);
       if (!qr) {
-        var preview = String(text || '').trim().slice(0, 64);
+        var preview = String(text || '').trim().slice(0, 100);
         SCAN_JOB_UJING.miss = '暂未识别：' + (preview || '空内容') + '（可点下方手动粘贴或截图发开发者适配）';
         return null;
       }
