@@ -1007,31 +1007,23 @@ public class WebActivity extends Activity {
         // 学校有些站还是 http，里面又引了 https 的资源，或者反过来。
         // 用 COMPATIBILITY 而不是 NEVER_ALLOW：后者会让这些页面白屏。
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-        s.setUserAgentString(s.getUserAgentString() + MainActivity.UA_TAG);
-        // 🔴 别让系统替这些站「自动转深色」（2026-11-18 真机截图撞到的）。
-        //    targetSdk 33 + Android 13 起，WebView 会跟着系统深色模式对**所有**
-        //    站点套一层算法反色。学校的站一个都没做 `prefers-color-scheme`，
-        //    结果是一半深一半浅：example.com 上实测正文变成深灰压深灰，
-        //    **几乎读不出字**；表格式页面更糟（边框消失、白底图片变成黑块）。
-        //    这里关掉 —— 页面保持它本来的样子，顶栏跟着系统走。想深色读网页
-        //    用工具箱里的「夜间模式」（那是我们自己控制的 invert，图片会转回来）。
-        //    API 33 有新名字，29~32 只有废弃的 setForceDark；两条都要守版本，
-        //    否则在 6.x/7.x 上会 NoSuchMethodError。
         if (Build.VERSION.SDK_INT >= 33) {
             s.setAlgorithmicDarkeningAllowed(false);
         } else if (Build.VERSION.SDK_INT >= 29) {
             s.setForceDark(WebSettings.FORCE_DARK_OFF);
         }
-        // 手机版 UA 留一份：切模式时用它改回来（理由见 mobileUA 的注释）。
-        mobileUA = s.getUserAgentString();
-        // 默认给哪种模式：
-        //   - 用户手动选过 ⇒ 听用户的（`PREF_MODE`，-1 表示没选过）；
-        //   - 没选过 ⇒ 「要登录的办事系统」给**电脑版**（教务/请假/学生信息
-        //     本来就是桌面布局，手机版下右栏被挤成一条缝）；
-        //     学习通和公开站（公告正文、百科，`warn == false`）给**手机版**
-        //     —— 它们本来就是给手机做的，硬上桌面版只会字更小。
-        int saved = getSharedPreferences(PREF, MODE_PRIVATE).getInt(prefModeKey(url), -1);
-        applyMode(saved == 1 || (saved == -1 && defaultDesktop(url)), false);
+        boolean isPowerTarget = goalPower || isPowerRelatedUrl(url);
+        if (isPowerTarget) {
+            // 随行校园（dk.nynu.edu.cn）与 WrdVPN 为移动 H5，保留纯净系统手机 UA，避免被 WAF/路由拦截成 403
+            mobileUA = s.getUserAgentString();
+            applyMode(false, false);
+        } else {
+            s.setUserAgentString(s.getUserAgentString() + MainActivity.UA_TAG);
+            // 手机版 UA 留一份：切模式时用它改回来（理由见 mobileUA 的注释）。
+            mobileUA = s.getUserAgentString();
+            int saved = getSharedPreferences(PREF, MODE_PRIVATE).getInt(prefModeKey(url), -1);
+            applyMode(saved == 1 || (saved == -1 && defaultDesktop(url)), false);
+        }
 
         // 🔴 顺序不能反：先开、再灌。反了的话 setCookie 静默丢弃，
         //    表现是「网页照样弹登录页」，看起来像身份证过期。
@@ -2271,17 +2263,19 @@ public class WebActivity extends Activity {
      *     （左下角一大块空白、控件是没样式的原生输入框）。
      *     它自己的 `aAppPage/index.aspx` 是**响应式**的，手机 UA 下面是新版界面。
      */
+    private static boolean isPowerRelatedUrl(String url) {
+        if (url == null || url.isEmpty()) return false;
+        String u = url.toLowerCase(java.util.Locale.ROOT);
+        return u.contains("dk.nynu.edu.cn")
+                || u.contains("f4fc0f923e3e7d1e7b0c9ce29b5b")
+                || u.contains("/outindex/power")
+                || u.contains("/member/power");
+    }
+
     private static boolean defaultDesktop(String url) {
         String u = url == null ? "" : url.toLowerCase(java.util.Locale.ROOT);
-        // 🔴 2026-11-29 用户：「在 APP 打开学习通作业时默认是打开题号列表」。
-        //    两个原因叠在一起，这是第一个：**这个方法漏了一条学习通**（上面
-        //    那段注释一直写着「学习通给手机版」，代码里却没有对应的 return），
-        //    于是作业页按桌面排版打开 —— 左题目 70.8% + 右答题卡 29.2%。
-        //    学习通整站本来就是给手机做的（它自己都有 App），给它桌面 UA
-        //    只会拿到窄栏、小字、要左右滑的版面。
-        //    ⚠️ 判据 `check_webview_fit` [11b] 只咬「有个站点返回 false」，
-        //    加这一条不会让它变绿得更假 —— 它是**真的**多了一个站点。
         if (u.contains("chaoxing.com")) return false;
+        if (isPowerRelatedUrl(u) || u.contains("vpn.nynu.edu.cn")) return false;
         // 统一支付平台（缴费 / 电费充值）：手机版是新的，电脑版是老的
                 // 学校自己做的那些 H5（学工 ydxg、第二课堂 dektydd、签到管家 qdgj、
         // 电子签章 dzqz）：它们**按 UA 分设备**，给电脑版 UA 就进桌面路由。
