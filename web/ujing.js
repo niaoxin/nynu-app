@@ -157,7 +157,7 @@
     var ver = 'Android';
     var m = String(navigator.userAgent || '').match(/Android\s+([0-9.]+)/i);
     if (m) ver = 'Android ' + m[1];
-    return 'NanShiTong/0.1.20 (' + ver + ')';
+    return 'NanShiTong/0.1.21 (' + ver + ')';
   }
   function loginHeaders(clientId) {
     return {
@@ -464,55 +464,76 @@
       } catch (e) {}
     }
 
-    // 递归提取服务端返回的真实剩余时间（兼容别人订单在洗时的常见字段名及文案）
+    // 递归提取服务端返回的真实剩余时间（深入 devDetail.device 等嵌套对象）
     function extractRemainSeconds(a, b, c) {
-      var bags = [a, b, c, a && a.order, b && b.order, c && c.order, a && a.workInfo, b && b.workInfo, c && c.workInfo, a && a.deviceStatus, b && b.deviceStatus, c && c.deviceStatus, c && c.result, c && c.device];
-      var secKeys = ['remainTime', 'remainingTime', 'leftTime', 'surplusTime', 'timeLeft', 'countdown', 'countDown', 'workRemainTime', 'residueTime', 'overplusTime'];
-      var endKeys = ['endTime', 'expectEndTime', 'estimateEndTime', 'estimatedEndTime', 'finishTime', 'stopTime', 'predictEndTime', 'planEndTime', 'orderEndTime', 'expectFinishTime'];
-      var i, k, bag, v;
-      for (i = 0; i < bags.length; i++) {
-        bag = bags[i];
-        if (!bag || typeof bag !== 'object') continue;
-        for (k = 0; k < secKeys.length; k++) {
-          v = bag[secKeys[k]];
-          if (v !== null && v !== undefined && v !== '' && isFinite(Number(v)) && Number(v) > 0) {
-            return Math.floor(Number(v));
+      var secRe = /^(remain|remaining|left|surplus|residue|overplus|workRemain).*time$|^timeLeft$|^countdown$|^countDown$/i;
+      var endRe = /^(end|expectEnd|estimateEnd|estimatedEnd|finish|stop|predictEnd|planEnd|orderEnd|expectFinish).*time$/i;
+      var txtKeys = { reason: 1, listMsg: 1, warningMsg: 1, statusDesc: 1, statusText: 1, msg: 1, tip: 1, warmTip: 1 };
+      var seen = [];
+      function walk(obj, depth) {
+        if (!obj || typeof obj !== 'object' || depth > 4) return null;
+        if (seen.indexOf(obj) >= 0) return null;
+        seen.push(obj);
+        if (Array.isArray(obj)) {
+          for (var ai = 0; ai < Math.min(obj.length, 6); ai++) {
+            var ar = walk(obj[ai], depth + 1);
+            if (ar !== null) return ar;
           }
+          return null;
         }
-        for (k = 0; k < endKeys.length; k++) {
-          v = bag[endKeys[k]];
+        var keys = Object.keys(obj);
+        for (var i = 0; i < keys.length; i++) {
+          var k = keys[i];
+          if (k === 'deviceWashModel' || k === 'store' || k === 'skuConfig') continue;
+          var v = obj[k];
           if (v === null || v === undefined || v === '') continue;
-          var et = typeof v === 'number'
-            ? (v > 1e12 ? v : (v > 1e9 ? v * 1000 : NaN))
-            : Date.parse(String(v).replace(/-/g, '/'));
-          if (isFinite(et) && et > Date.now()) {
-            return Math.floor((et - Date.now()) / 1000);
+          if (typeof v === 'object') {
+            var nested = walk(v, depth + 1);
+            if (nested !== null) return nested;
+            continue;
+          }
+          if (secRe.test(k) && isFinite(Number(v)) && Number(v) > 0) {
+            var n = Number(v);
+            // 若字段名为分钟则换算，默认按秒
+            return /min/i.test(k) ? Math.floor(n * 60) : Math.floor(n);
+          }
+          if (endRe.test(k)) {
+            var et = typeof v === 'number'
+              ? (v > 1e12 ? v : (v > 1e9 ? v * 1000 : NaN))
+              : Date.parse(String(v).replace(/-/g, '/'));
+            if (isFinite(et) && et > Date.now()) return Math.floor((et - Date.now()) / 1000);
+          }
+          if (txtKeys[k] && typeof v === 'string') {
+            var hm = v.match(/(?:剩余|还剩)[^0-9]{0,6}(\d{1,2})\s*(?:小时|时)\s*(\d{1,2})\s*分/);
+            if (hm) return Number(hm[1]) * 3600 + Number(hm[2]) * 60;
+            var mm = v.match(/(?:剩余|还剩|大约|预计)[^0-9]{0,6}(\d{1,3})\s*分/);
+            if (mm) return Number(mm[1]) * 60;
           }
         }
-        // 解析状态提示文案中的时间（如 reason / listMsg: "预计剩余 25 分钟"）
-        var txts = [bag.reason, bag.listMsg, bag.statusDesc, bag.statusText, bag.msg];
-        for (k = 0; k < txts.length; k++) {
-          var t = String(txts[k] || '');
-          if (!t) continue;
-          var mm = t.match(/(?:剩余|还剩|大约|预计)[^0-9]{0,6}(\d{1,3})\s*分/);
-          if (mm) return Number(mm[1]) * 60;
-          var hm = t.match(/(?:剩余|还剩)[^0-9]{0,6}(\d{1,2})\s*(?:小时|时)\s*(\d{1,2})\s*分/);
-          if (hm) return Number(hm[1]) * 3600 + Number(hm[2]) * 60;
-        }
+        return null;
       }
-      return null;
+      var r = walk(c, 0);
+      if (r !== null) return r;
+      r = walk(a, 0);
+      if (r !== null) return r;
+      return walk(b, 0);
     }
     var remSec = extractRemainSeconds(scan, info, devDetail);
     var safeKeys = [];
     if (Number(scan.status) === 1 && remSec === null) {
       try {
         var filterKey = function (x) { return !/token|phone|mobile|user|openid|orderid|qr|secret|mac/i.test(x); };
-        var dKeys = devDetail ? Object.keys(devDetail).filter(filterKey).map(function (x) { return 'd:' + x; }) : [];
-        var iKeysTail = Object.keys(info).filter(function (x) { return filterKey(x) && x !== 'deviceWashModel' && /^[n-z]/i.test(x); }).map(function (x) { return 'i:' + x; });
+        var ddObj = devDetail && devDetail.device && typeof devDetail.device === 'object' ? devDetail.device : null;
+        var ddKeys = ddObj ? Object.keys(ddObj).filter(filterKey).map(function (x) {
+          var val = ddObj[x];
+          var show = (val === null || val === undefined || val === '' || typeof val === 'object') ? '' : '=' + String(val).slice(0, 18);
+          return 'dd:' + x + show;
+        }) : [];
         var hints = [];
-        if (scan.reason) hints.push('reason=' + String(scan.reason).slice(0, 30));
-        if (info.listMsg) hints.push('listMsg=' + String(info.listMsg).slice(0, 30));
-        safeKeys = hints.concat(dKeys.slice(0, 20)).concat(iKeysTail.slice(0, 20));
+        if (devDetail && devDetail.listMsg) hints.push('d:listMsg=' + String(devDetail.listMsg).slice(0, 24));
+        if (devDetail && devDetail.warningMsg) hints.push('d:warningMsg=' + String(devDetail.warningMsg).slice(0, 24));
+        if (info.warmTip) hints.push('i:warmTip=' + String(info.warmTip).slice(0, 24));
+        safeKeys = hints.concat(ddKeys.slice(0, 26));
       } catch (e) {}
     }
     var snap = {
