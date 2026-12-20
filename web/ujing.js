@@ -111,16 +111,28 @@
 
   function normQr(raw) {
     var s = String(raw || '').trim();
+    if (!s || s.length > 2048) return '';
     if (/^[0-9]{18}$/.test(s)) {
       return 'https://q.ujing.com.cn/ucqrc/index.html?cd=' + s;
     }
+    if (/^[0-9A-Za-z_-]{8,32}$/.test(s)) {
+      return s;
+    }
     try {
       var u = new URL(s);
-      if (u.protocol !== 'https:' || u.host !== 'q.ujing.com.cn' || u.pathname !== '/ucqrc/index.html') return '';
-      if (u.username || u.password || u.hash || u.port) return '';
-      var cds = u.searchParams.getAll('cd');
-      if (cds.length !== 1 || !/^[0-9]{18}$/.test(cds[0])) return '';
-      return 'https://q.ujing.com.cn/ucqrc/index.html?cd=' + cds[0];
+      if (u.protocol === 'http:' || u.protocol === 'https:') {
+        var host = String(u.hostname || '').toLowerCase();
+        var isUjingHost = host === 'ujing.com.cn' || host.endsWith('.ujing.com.cn')
+          || host === 'ujing.online' || host.endsWith('.ujing.online')
+          || host === 'zhinengxiyifang.cn' || host.endsWith('.zhinengxiyifang.cn')
+          || host === 'midea.com' || host.endsWith('.midea.com');
+        if (isUjingHost) return s;
+        // 其他域名但路径/参数里带有典型 U净识别参数，也交给服务端校验
+        if (/ucqrc|washer|ujing/i.test(u.pathname) || u.searchParams.has('cd')) return s;
+      } else if (u.protocol === 'ujing:') {
+        return s;
+      }
+      return '';
     } catch (e) {
       return '';
     }
@@ -140,7 +152,7 @@
     var ver = 'Android';
     var m = String(navigator.userAgent || '').match(/Android\s+([0-9.]+)/i);
     if (m) ver = 'Android ' + m[1];
-    return 'NanShiTong/0.1.14 (' + ver + ')';
+    return 'NanShiTong/0.1.15 (' + ver + ')';
   }
   function loginHeaders(clientId) {
     return {
@@ -413,7 +425,7 @@
   async function readWasherByQr(rawQr) {
     if (!S.acc) throw new Error('请先登录 U净');
     var qr = normQr(rawQr);
-    if (!qr) throw new Error('这不是支持的 U净洗衣机二维码（需包含 18 位编号）');
+    if (!qr) throw new Error('暂未识别该二维码：' + String(rawQr || '').trim().slice(0, 64));
     var h = authHeaders(S.acc);
     var scanRoot = await apiReq('/api/v1/devices/scanWasherCode', 'POST', { qrCode: qr }, h);
     var scan = scanRoot.data && scanRoot.data.result;
@@ -772,7 +784,13 @@
     miss: '这不是 U净洗衣机的二维码',
     match: function (text) {
       var qr = normQr(text);
-      return qr || null;
+      if (!qr) {
+        var preview = String(text || '').trim().slice(0, 64);
+        SCAN_JOB_UJING.miss = '暂未识别：' + (preview || '空内容') + '（可点下方手动粘贴或截图发开发者适配）';
+        return null;
+      }
+      SCAN_JOB_UJING.miss = '这不是 U净洗衣机的二维码';
+      return qr;
     },
     done: function (qr) {
       toastMsg('正在读取洗衣机信息…');
