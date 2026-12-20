@@ -180,34 +180,48 @@ public final class CxCookies {
 
             for (String host : hosts) {
                 if (host == null || host.isEmpty()) continue;
-                String line;
-                try {
-                    line = wc.getCookie("https://" + host + "/");
-                } catch (Throwable ignored) {
-                    continue;                     // 这个 host 问不出来就跳过
+                String[] probes;
+                if (host.equals("nysyjw.nynu.edu.cn")) {
+                    probes = new String[]{
+                        "http://" + host + "/nysfjw/",
+                        "http://" + host + "/",
+                        "https://" + host + "/nysfjw/",
+                        "https://" + host + "/"
+                    };
+                } else {
+                    probes = new String[]{
+                        "https://" + host + "/",
+                        "http://" + host + "/"
+                    };
                 }
-                if (line == null || line.isEmpty()) continue;
-                for (String piece : line.split(";")) {
-                    String s = piece.trim();
-                    if (s.isEmpty()) continue;
-                    int eq = s.indexOf('=');
-                    if (eq <= 0) continue;        // 没有名字或没有等号
-                    String name = s.substring(0, eq).trim();
-                    String val = s.substring(eq + 1).trim();
-                    if (name.isEmpty() || val.isEmpty()) continue;
+                for (String probe : probes) {
+                    String line;
                     try {
-                        HttpCookie ck = new HttpCookie(name, val);
-                        ck.setDomain(host);       // 显式写，理由见类注释第 2 条
-                        ck.setPath("/");
-                        store.add(new java.net.URI("https://" + host + "/"), ck);
-                        n++;
-                        // 🔴 同一个名字、值不一样的**旧那条必须删掉**。
-                        //    请求头里出现两个 UID（旧的域 cookie + 新的仅此域），
-                        //    服务端认第一个 —— 那多半就是过期的那条，于是
-                        //    「网页里明明登着，扫描说掉线」，怎么改文案都没用。
-                        purgeStale(store, name, val, host);
+                        line = wc.getCookie(probe);
                     } catch (Throwable ignored) {
-                        // 这一条写不进去就跳过
+                        continue;                     // 这个地址问不出来就跳过
+                    }
+                    if (line == null || line.isEmpty()) continue;
+                    String scheme = probe.startsWith("http://") ? "http://" : "https://";
+                    for (String piece : line.split(";")) {
+                        String s = piece.trim();
+                        if (s.isEmpty()) continue;
+                        int eq = s.indexOf('=');
+                        if (eq <= 0) continue;        // 没有名字或没有等号
+                        String name = s.substring(0, eq).trim();
+                        String val = s.substring(eq + 1).trim();
+                        if (name.isEmpty() || val.isEmpty()) continue;
+                        try {
+                            HttpCookie ck = new HttpCookie(name, val);
+                            ck.setDomain(host);       // 显式写，理由见类注释第 2 条
+                            ck.setPath("/");
+                            store.add(new java.net.URI(scheme + host + "/"), ck);
+                            n++;
+                            // 🔴 同一个名字、值不一样的**旧那条必须删掉**。
+                            purgeStale(store, name, val, host);
+                        } catch (Throwable ignored) {
+                            // 这一条写不进去就跳过
+                        }
                     }
                 }
             }

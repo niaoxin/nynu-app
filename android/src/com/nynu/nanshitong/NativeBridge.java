@@ -425,6 +425,13 @@ public class NativeBridge {
         CredStore.clear();
     }
 
+    /** 主动从 WebView CookieManager 同步 HTTP/HTTPS Cookie 到 java.net CookieStore（青果教务与统一认证用）。 */
+    @JavascriptInterface
+    public int syncCookies(final String url) {
+        if (url == null || url.isEmpty()) return 0;
+        return CxCookies.syncBack(url);
+    }
+
     // ---- 门户密码（和教务那份是两套账号，分开存）----
     // 存在的意义：门户的登录状态撑不过 7.2 小时，过期就得重新登录；
     // 密码留在本机，过期重登就只剩一道算术验证码要人算。

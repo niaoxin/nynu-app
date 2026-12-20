@@ -1141,6 +1141,9 @@ public class WebActivity extends Activity {
                 // 放在 persistBack 之后：会话得先搬进 java.net 罐子，主界面接着
                 // 同步时用的是那个罐子，搬晚一步就是「刚登上又说没登录」。
                 if (goalEams && isEamsHome(u)) {
+                    // 确保 authserver（CASTGC）和青果教务（http /nysfjw JSESSIONID）都被搬进 java.net 罐子
+                    persistBack("https://authserver.nynu.edu.cn/authserver/");
+                    persistBack("http://nysyjw.nynu.edu.cn/nysfjw/");
                     try { setResult(RESULT_OK); } catch (Throwable ignored) { }
                     finish();
                 }
@@ -3330,7 +3333,15 @@ public class WebActivity extends Activity {
     private static boolean isEamsHome(String u) {
         if (u == null || u.isEmpty()) return false;
         String s = u.toLowerCase(java.util.Locale.ROOT);
-        return s.indexOf("nysyjw.nynu.edu.cn") >= 0 && s.indexOf("homes.action") >= 0;
+        if (s.indexOf("authserver.nynu.edu.cn") >= 0) return false;
+        if (s.indexOf("nysyjw.nynu.edu.cn") < 0) return false;
+        if (s.indexOf("/nysfjw/") < 0) return false;
+        // 排除仍在登录/CAS回调中间态的地址
+        if (s.indexOf("caslogin") >= 0 || s.indexOf("login.action") >= 0
+                || s.indexOf("login.jsp") >= 0 || s.indexOf("ticket=") >= 0) {
+            return false;
+        }
+        return true;
     }
 
     // ------------------------------------------------------------ 导航

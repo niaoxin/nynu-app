@@ -179,13 +179,24 @@
 
   function openWebLogin(url) {
     var target = url || activeJwLogin();
-    if (window.Android && typeof window.Android.openWeb === 'function') {
+    // 必须调 openWebLogin（带 EXTRA_GOAL=GOAL_EAMS 和 startActivityForResult），
+    // 这样 WebActivity 登录进教务后才会自动关闭并回调 window.__eamsWeb(1) 触发同步！
+    if (window.Android && typeof window.Android.openWebLogin === 'function') {
       try {
-        var err = String(window.Android.openWeb(target, '南阳师范学院教务登录') || '');
+        var err = String(window.Android.openWebLogin(target, '南阳师范学院教务登录') || '');
         if (err) return { ok: false, error: '无法打开内置登录页：' + err };
         return { ok: true, url: target };
       } catch (e) {
         return { ok: false, error: '无法打开内置登录页：' + ((e && e.message) || e) };
+      }
+    }
+    if (window.Android && typeof window.Android.openWeb === 'function') {
+      try {
+        var err2 = String(window.Android.openWeb(target, '南阳师范学院教务登录') || '');
+        if (err2) return { ok: false, error: '无法打开内置登录页：' + err2 };
+        return { ok: true, url: target };
+      } catch (e2) {
+        return { ok: false, error: '无法打开内置登录页：' + ((e2 && e2.message) || e2) };
       }
     }
     return { ok: false, error: '请在南师通安卓端中打开内置登录页', url: target };
@@ -572,20 +583,30 @@
     return parsed;
   }
 
-  async function doSyncLive() {
+  async function doSyncLive(loginUser, loginPwd) {
+    // 同步前主动从 WebView CookieManager 再搬一次 HTTP/HTTPS 两个域的 cookie，避免漏搬
+    if (window.Android && typeof window.Android.syncCookies === 'function') {
+      try { window.Android.syncCookies('http://nysyjw.nynu.edu.cn/nysfjw/'); } catch (e0) { /* ignore */ }
+    }
     var tt = await fetchTimetableLive();
     var prof = tt.profile || {};
     var cred = loadCredObj();
-    if (!prof.studentId && cred && cred.u) prof.studentId = cred.u;
-    if (prof.studentId && window.Android && typeof window.Android.saveCred === 'function') {
-      // 只在尚未保存学号时记住显示用学号，不存假密码
-      if (!cred) {
-        try { window.Android.saveCred(prof.studentId, ''); } catch (e) { /* ignore */ }
+    var user = (prof.studentId || loginUser || (cred && cred.u) || '').trim();
+    if (!prof.studentId && user) prof.studentId = user;
+    var pwd = (typeof loginPwd === 'string' && loginPwd) ? loginPwd : ((cred && cred.p) || '');
+    var saved = '';
+    if (user && window.Android && typeof window.Android.saveCred === 'function') {
+      try {
+        // NativeBridge.saveCred 契约：空串 "" 表示成功，"soft" 表示备用加密成功，其他字符串表示失败原因！
+        saved = String(window.Android.saveCred(user, pwd || '') || '');
+      } catch (e) {
+        saved = 'fail: ' + ((e && e.message) || e);
       }
     }
 
     return {
       ok: true,
+      saved: saved,
       syncedAt: Math.floor(Date.now() / 1000),
       profile: prof,
       semester: tt.semester,
@@ -727,20 +748,20 @@
     }
 
     if (path === '/api/login') {
-      // 网页登录兜底成功后（trusted=true），直接拉取真实课表！
+      // 网页登录兜底成功后（trusted=true），直接带着 Cookie 拉取真实课表并保存绑定状态！
       if (body.trusted) {
         try {
-          return await doSyncLive();
+          return await doSyncLive(body.username, body.password);
         } catch (e) {
           return { ok: false, kind: (e && e.kind) || 'net', error: (e && e.message) || String(e) };
         }
       }
-      // 统一身份认证平台（authserver.nynu.edu.cn）表单加密需校内抓包登录页 HTML，暂引导使用内置网页登录
+      // 统一身份认证平台（authserver.nynu.edu.cn）表单加密需校内抓包登录页 HTML，引导使用内置网页登录
       return {
         ok: false,
         kind: 'use_web_login',
         loginUrl: activeJwLogin(),
-        error: '请使用内置「网页登录」完成南阳师范学院统一身份认证，登录成功后将自动同步青果课表。'
+        error: '请点下方「改成在网页里登录」完成南阳师范学院统一身份认证，登完会自动返回并同步课表。'
       };
     }
 
