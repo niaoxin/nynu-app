@@ -152,8 +152,11 @@ public class WebActivity extends Activity {
      */
     public static final String EXTRA_GOAL = "goal";
     public static final String GOAL_EAMS = "eams";
+    public static final String GOAL_POWER = "power";
     /** GOAL_EAMS 成功后回传识别到的教务基址（支持校内直连与校外 WebVPN 重写前缀）。 */
     public static final String RESULT_JW_BASE = "jw_base";
+    /** GOAL_POWER 成功后回传识别到的电费系统基址（支持 dk.nynu.edu.cn 直连与 WebVPN 前缀）。 */
+    public static final String RESULT_POWER_BASE = "power_base";
 
     private static final int REQ_FILE = 1001;
     /** 网页要定位时那次系统权限申请（见 onGeolocationPermissionsShowPrompt）。 */
@@ -169,10 +172,14 @@ public class WebActivity extends Activity {
      *  做成字段而不是 onCreate 的局部变量：`onPageFinished` 那个匿名类要读它，
      *  而局部变量在后面被赋值过就**不是 effectively final**，编译直接不过。 */
     private boolean goalEams = false;
-    /** WebVPN 登录后只自动跳一次青果教务入口，避免重定向环。 */
+    private boolean goalPower = false;
+    /** WebVPN 登录后只自动跳一次青果教务/电费入口，避免重定向环。 */
     private boolean vpnAutoJumped = false;
+    private boolean powerAutoJumped = false;
     private static final String NYNU_VPN_JW_CAS =
             "https://vpn.nynu.edu.cn/http/77726476706e69737468656265737421feee52852d27265e67069ce29d51367b58d2/nysfjw/caslogin?loflag=12";
+    private static final String NYNU_VPN_POWER_ENTRY =
+            "https://vpn.nynu.edu.cn/https/77726476706e69737468656265737421f4fc0f923e3e7d1e7b0c9ce29b5b/outIndex/power";
 
     /**
      * 「整页装进屏幕」的那段脚本（2026-10-28，用户截图：「打开时的比例很奇怪」）。
@@ -746,7 +753,9 @@ public class WebActivity extends Activity {
             if (t != null) title = t.trim();
             // 没带这个 extra 时 getBooleanExtra 回 false，所以默认值要写 true
             warn = it.getBooleanExtra(EXTRA_WARN, true);
-            goalEams = GOAL_EAMS.equals(it.getStringExtra(EXTRA_GOAL));
+            String goalVal = it.getStringExtra(EXTRA_GOAL);
+            goalEams = GOAL_EAMS.equals(goalVal);
+            goalPower = GOAL_POWER.equals(goalVal);
         }
         // 只放行 http/https。别的 scheme（file: / intent: / javascript:）一律不接 ——
         // 这个 Activity 的入口是「门户返回的一串 URL」，那串东西不是我们能控制的。
@@ -761,6 +770,11 @@ public class WebActivity extends Activity {
                 && !url.toLowerCase(java.util.Locale.ROOT).contains("nysyjw.nynu.edu.cn")) {
             try {
                 Toast.makeText(this, "登录 WebVPN 后点击进入「教务系统」，进入首页将自动返回同步",
+                        Toast.LENGTH_LONG).show();
+            } catch (Throwable ignored) { }
+        } else if (goalPower && url.toLowerCase(java.util.Locale.ROOT).contains("vpn.nynu.edu.cn")) {
+            try {
+                Toast.makeText(this, "登录 WebVPN 后将自动进入电费页面",
                         Toast.LENGTH_LONG).show();
             } catch (Throwable ignored) { }
         }
@@ -1169,6 +1183,41 @@ public class WebActivity extends Activity {
                             }
                         }, 300);
                     }
+                    return;
+                }
+                if (goalPower && !powerAutoJumped && isNynuVpnPortalHome(u)) {
+                    powerAutoJumped = true;
+                    try {
+                        Toast.makeText(WebActivity.this, "WebVPN 登录成功，正在自动进入电费页面…",
+                                Toast.LENGTH_SHORT).show();
+                    } catch (Throwable ignored) { }
+                    if (web != null) {
+                        web.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    if (web != null) web.loadUrl(NYNU_VPN_POWER_ENTRY);
+                                } catch (Throwable ignored) { }
+                            }
+                        }, 300);
+                    }
+                    return;
+                }
+                if (goalPower && isPowerHome(u)) {
+                    String powerBase = extractPowerBase(u);
+                    persistBack("https://authserver.nynu.edu.cn/authserver/");
+                    persistBack("https://dk.nynu.edu.cn/");
+                    if (powerBase != null && !powerBase.isEmpty()) {
+                        String origin = originOf(powerBase);
+                        if (!origin.isEmpty()) persistBack(origin);
+                        persistBack(powerBase + "/");
+                    }
+                    try {
+                        Intent res = new Intent();
+                        res.putExtra(RESULT_POWER_BASE, powerBase == null ? "" : powerBase);
+                        setResult(RESULT_OK, res);
+                    } catch (Throwable ignored) { }
+                    finish();
                     return;
                 }
                 if (goalEams && isEamsHome(u)) {
@@ -3419,6 +3468,38 @@ public class WebActivity extends Activity {
     }
 
     /** 已登录到南阳师范学院 WrdVPN 门户首页（非登录页、非 /authserver/、非 /nysfjw/）。 */
+    /** 从 /member/power 地址提取基址（直连：https://dk.nynu.edu.cn；WebVPN：https://vpn.nynu.edu.cn/https/...）。 */
+    private static String extractPowerBase(String u) {
+        if (u == null || u.isEmpty()) return "";
+        String clean = u;
+        int q = clean.indexOf('?');
+        if (q >= 0) clean = clean.substring(0, q);
+        int h = clean.indexOf('#');
+        if (h >= 0) clean = clean.substring(0, h);
+        String low = clean.toLowerCase(java.util.Locale.ROOT);
+        int idx = low.indexOf("/member/power");
+        if (idx < 0) return "";
+        return clean.substring(0, idx);
+    }
+
+    private boolean isPowerHome(String u) {
+        if (u == null || u.isEmpty()) return false;
+        String s = u.toLowerCase(java.util.Locale.ROOT);
+        if (s.indexOf("authserver.nynu.edu.cn") >= 0) return false;
+        if (s.indexOf("ticket=") >= 0 || s.indexOf("outindex/power") >= 0
+                || s.indexOf("vpn.nynu.edu.cn/login") >= 0 || s.indexOf("cas_login=true") >= 0
+                || s.indexOf("/users/sign_in") >= 0 || s.indexOf("wrdvpn/login") >= 0) {
+            return false;
+        }
+        String host = hostOfUrl(u);
+        String startHost = hostOfUrl(startUrl);
+        boolean allowedHost = host.equals("dk.nynu.edu.cn")
+                || host.equals("nynu.edu.cn") || host.endsWith(".nynu.edu.cn")
+                || (!startHost.isEmpty() && host.equals(startHost));
+        if (!allowedHost) return false;
+        return s.indexOf("/member/power") >= 0;
+    }
+
     private static boolean isNynuVpnPortalHome(String u) {
         if (u == null || u.isEmpty()) return false;
         String low = u.toLowerCase(java.util.Locale.ROOT);

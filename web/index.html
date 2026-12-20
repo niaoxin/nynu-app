@@ -623,6 +623,17 @@
           </span>
           <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
         </button>
+
+        <button type="button" class="nst-bigbtn" id="nstPowerBtn">
+          <span class="nst-bigico nst-ico-elec" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M13 2.5L4.5 13.5H12l-1 8L19.5 10.5H12l1-8z"/></svg>
+          </span>
+          <span class="nst-bigtxt">
+            <b>宿舍电费</b>
+            <i id="nstPowerBrief">查剩余电量 · 直连 / WebVPN</i>
+          </span>
+          <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
       </div>
 
         <!-- 积分。**只读**，签到不在这里 —— 见下面任务卡。
@@ -1158,6 +1169,66 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 宿舍电费（二级页，随行校园 CAS + WebVPN 双通道）================= -->
+  <section class="page" id="page-power" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="pwBack" aria-label="返回功能">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>宿舍电费</h1>
+      <button class="ghost-btn" id="pwRefresh" aria-label="刷新">
+        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
+      </button>
+    </header>
+
+    <div class="scroll">
+      <div class="card wtpad pw-hero">
+        <div class="pw-hero-top">
+          <span class="pw-label">剩余电量</span>
+          <span class="pw-tag" id="pwChannelTag">双通道自动</span>
+        </div>
+        <div class="pw-bal"><span id="pwBalVal">--</span><small> 度</small></div>
+        <div class="pw-meta" id="pwBalRoom">请选择并保存宿舍</div>
+        <div class="pw-time" id="pwBalTime"></div>
+        <div class="pw-actions">
+          <button type="button" class="pw-btn pw-btn-primary" id="pwBtnRefreshCard">刷新电量</button>
+          <button type="button" class="pw-btn pw-btn-ghost" id="pwRecharge">官方充值页</button>
+        </div>
+      </div>
+
+      <div class="card wtpad" id="pwLoginBox">
+        <h2>登录统一身份认证</h2>
+        <p class="sub">电费查询与教务共用统一身份认证（支持校外 WebVPN 与校内直连自动切换），登录后自动拉取校区、楼栋与剩余电量。</p>
+        <p class="pw-msg" id="pwStatusMsg"></p>
+        <div class="pw-actions">
+          <button type="button" class="pw-btn pw-btn-primary" id="pwLoginVpn">WebVPN 网页登录</button>
+          <button type="button" class="pw-btn pw-btn-ghost" id="pwLoginDirect">校内直连登录</button>
+        </div>
+      </div>
+
+      <div class="card wtpad" id="pwMainBox" hidden>
+        <h2>选择宿舍</h2>
+        <div class="pw-field">
+          <label for="pwArea">校区</label>
+          <select id="pwArea" class="pw-select"><option value="">请选择校区</option></select>
+        </div>
+        <div class="pw-field">
+          <label for="pwBuild">楼栋</label>
+          <select id="pwBuild" class="pw-select"><option value="">请选择楼栋</option></select>
+        </div>
+        <div class="pw-field">
+          <label for="pwFloor">楼层</label>
+          <select id="pwFloor" class="pw-select"><option value="">请选择楼层</option></select>
+        </div>
+        <div class="pw-field">
+          <label for="pwRoom">房间</label>
+          <select id="pwRoom" class="pw-select"><option value="">请选择房间</option></select>
+        </div>
+        <button type="button" class="pw-btn pw-btn-primary pw-full" id="pwSaveRoom">保存为默认宿舍</button>
       </div>
     </div>
   </section>
@@ -2372,6 +2443,7 @@
      把界面刷成用户上次的样子，晚一步会先闪一下默认配色。 -->
 <script defer src="custom.js"></script>
 <script defer src="ujing.js"></script>
+<script defer src="power.js"></script>
 <script defer src="app.js"></script>
 </body>
 </html>

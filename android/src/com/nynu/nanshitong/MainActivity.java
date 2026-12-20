@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
      *    再跟 app.js / version.json 对账。所以改版本号时这里必须跟着改，
      *    而且**不能删掉这段字符串**（正则找不到会直接判构建失败）。
      */
-    public static final String UA_TAG = " NanShiTong/0.1.25";
+    public static final String UA_TAG = " NanShiTong/0.1.26";
 
     private WebView web;
 
@@ -93,6 +93,7 @@ public class MainActivity extends Activity {
      * java.net 罐子），其余（含用户按返回）= 没登上。
      */
     public static final int REQ_EAMS_LOGIN = 62;
+    public static final int REQ_POWER_LOGIN = 63;
 
     /** 碰一碰的读卡 / 写卡（0.52.0 v7）。切后台要收工，所以留一个引用。 */
     private WaterNfc nfc;
@@ -391,6 +392,21 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int code, Intent data) {
         super.onActivityResult(req, code, data);
+        if (req == REQ_POWER_LOGIN) {
+            if (web == null) return;
+            String powerBase = "";
+            if (code == RESULT_OK && data != null) {
+                String raw = data.getStringExtra(WebActivity.RESULT_POWER_BASE);
+                if (raw != null) powerBase = raw.trim();
+            }
+            try {
+                web.evaluateJavascript(
+                        "window.__powerWeb&&window.__powerWeb("
+                                + (code == RESULT_OK ? "1" : "0") + ","
+                                + org.json.JSONObject.quote(powerBase) + ")", null);
+            } catch (Throwable ignored) { }
+            return;
+        }
         if (req != REQ_EAMS_LOGIN) return;
         if (web == null) return;
         String jwBase = "";

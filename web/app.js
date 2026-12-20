@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.25';
-const APP_CODE = 26;
+const APP_VERSION = '0.1.26';
+const APP_CODE = 27;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -2728,6 +2728,7 @@ const SUBPAGES = ['calendar', 'rooms', 'accounts', 'notice', 'stats', 'services'
                   // 否则 pgOnly() 不隐藏它，会和后面那页叠在一起。
                   'water',
                   'wash',
+                  'power',
                   // 场地预约（0.57.0）：南师体育那套系统的空场表。
                   'venue'];
 /* 子页是从哪个 tab 进去的 —— 返回时回那里，底部也要高亮那一个。
@@ -2747,6 +2748,7 @@ const SUB_PARENT = { calendar: 'schedule', rooms: 'schedule',
                       // 和接水同一个频率。它不是第 6 个 tab。
                       water: 'campus',
                       wash: 'campus',
+                      power: 'campus',
                       // 场地预约同样挂在「功能」下 —— 和取快递、洗衣房同一种东西：
                       // 一天可能看两次、但不够格占底部一格。
                       venue: 'campus',
@@ -3681,6 +3683,7 @@ function switchTab(name) {
   }
   // U净洗衣（移植自 MIT 开源项目 JasonBeam/campus-daily）
   if (name === 'wash') { if (window.Ujing) Ujing.enter(); }
+  if (name === 'power') { if (window.Power) Power.enter(); }
   // 校园服务（二级页）：门户 / 一卡通 / 办事入口。原来的 `#cpMoreBox` 就在这一页上。
   if (name === 'services') renderServices();
   // 校历纯本地计算，没有网络，每次进来重画一遍就行（跨零点后周次会变）
@@ -21479,6 +21482,9 @@ if ($('wtDevNfc')) $('wtDevNfc').addEventListener('click', () => { wtNfcOpen(); 
 // 南师通：饮水机改为独立二级页（#page-water），功能页只留三个统一入口
 if ($('nstWaterBtn')) {
   $('nstWaterBtn').addEventListener('click', () => { switchTab('water'); });
+}
+if ($('nstPowerBtn')) {
+  $('nstPowerBtn').addEventListener('click', () => { switchTab('power'); });
 }
 if ($('wtBack')) {
   $('wtBack').addEventListener('click', () => { switchTab('campus'); });

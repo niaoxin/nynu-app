@@ -1518,6 +1518,52 @@ public class NativeBridge {
         }
     }
 
+    @JavascriptInterface
+    public String openPowerLogin(String url, String title) {
+        if (url == null) return "没有地址";
+        final String u = url.trim();
+        if (!(u.startsWith("http://") || u.startsWith("https://"))) {
+            return "不是 http/https";
+        }
+        if (web == null) return "页面已经关了";
+        android.content.Context ctx = web.getContext();
+        if (!(ctx instanceof Activity)) return "当前界面不支持";
+        final Activity act = (Activity) ctx;
+        final String t = title == null ? "" : title;
+        try {
+            String h = new URL(u).getHost();
+            if (h != null) {
+                String low = h.toLowerCase(java.util.Locale.ROOT);
+                if (!low.equals("nysyjw.nynu.edu.cn") && !low.equals("authserver.nynu.edu.cn")
+                        && !low.equals("dk.nynu.edu.cn")) {
+                    persistWebvpnHost(low);
+                }
+            }
+        } catch (Throwable ignored) { }
+        try {
+            act.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent it = new Intent(act, WebActivity.class);
+                        it.putExtra(WebActivity.EXTRA_URL, u);
+                        it.putExtra(WebActivity.EXTRA_TITLE, t);
+                        it.putExtra(WebActivity.EXTRA_WARN, false);
+                        it.putExtra(WebActivity.EXTRA_GOAL, WebActivity.GOAL_POWER);
+                        act.startActivityForResult(it, MainActivity.REQ_POWER_LOGIN);
+                    } catch (Throwable e) {
+                        try {
+                            Toast.makeText(act, "打不开电费登录页", Toast.LENGTH_LONG).show();
+                        } catch (Throwable ignored) { }
+                    }
+                }
+            });
+            return "";
+        } catch (Throwable t2) {
+            return String.valueOf(t2);
+        }
+    }
+
     // ---------------------------------------------------------------- 外部链接
 
     /**
