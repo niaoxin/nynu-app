@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- 南阳师范学院（青果教务 nysyjw.nynu.edu.cn 等校内老站点仍使用 http） -->
+        <domain includeSubdomains="true">nynu.edu.cn</domain>
+        <!-- 学习通 -->
+        <domain includeSubdomains="true">chaoxing.com</domain>
+        <domain includeSubdomains="true">chaoxing.cn</domain>
+        <!-- 慧生活798（宿舍饮水/积分） -->
+        <domain includeSubdomains="true">ilife798.com</domain>
+        <!-- 中国大学 MOOC -->
+        <domain includeSubdomains="true">icourse163.org</domain>
+        <!-- 本机调试 -->
+        <domain>localhost</domain>
+        <domain>127.0.0.1</domain>
+    </domain-config>
+</network-security-config>
