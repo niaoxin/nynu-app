@@ -288,6 +288,41 @@
     return preferVpn ? [vpn, dir] : [dir, vpn];
   }
 
+  var _exSeq = 1;
+  var _exWait = {};
+  win.__powerExDone = function (id, raw) {
+    var cb = _exWait[id];
+    if (!cb) return;
+    delete _exWait[id];
+    try { cb.resolve(typeof raw === 'string' ? JSON.parse(raw) : raw); }
+    catch (e) { cb.resolve({ ok: false, status: 0, error: '解析换票结果失败' }); }
+  };
+
+  function powerExchangeNative(entryUrl, baseUrl) {
+    if (!win.Android || typeof win.Android.powerExchange !== 'function') {
+      return Promise.resolve(null);
+    }
+    return new Promise(function (resolve) {
+      var id = _exSeq++;
+      var timer = setTimeout(function () {
+        if (_exWait[id]) {
+          delete _exWait[id];
+          resolve({ ok: false, status: 0, error: '换票超时' });
+        }
+      }, 25000);
+      _exWait[id] = {
+        resolve: function (v) { clearTimeout(timer); resolve(v); }
+      };
+      try {
+        win.Android.powerExchange(id, entryUrl, baseUrl || '');
+      } catch (e) {
+        clearTimeout(timer);
+        delete _exWait[id];
+        resolve({ ok: false, status: 0, error: (e && e.message) || String(e) });
+      }
+    });
+  }
+
   async function tryProbeChannel(cand) {
     syncCookiesFor(cand.base);
     var apiUrl = cand.base + '/member/power/selectArea';
@@ -295,7 +330,14 @@
     var r = parseJsonRes(await httpReq('GET', apiUrl, '', ref));
     if (r.ok) return { ok: true, cand: cand, areas: r.data };
     if (r.kind === 'auth') {
-      await httpReq('GET', cand.entry, '', cand.base + '/');
+      // 优先走原生多跳换票（纯 HttpURLConnection，不带 WebView 的 X-Requested-With，避免 Nginx 403）
+      var ex = await powerExchangeNative(cand.entry, cand.base);
+      if (ex && !ex.ok && ex.status >= 400) {
+        return { ok: false, kind: 'http', error: ex.error || ('HTTP ' + ex.status), cand: cand };
+      }
+      if (!ex) {
+        await httpReq('GET', cand.entry, '', cand.base + '/');
+      }
       syncCookiesFor(cand.base);
       r = parseJsonRes(await httpReq('GET', apiUrl, '', ref));
       if (r.ok) return { ok: true, cand: cand, areas: r.data };
@@ -752,21 +794,48 @@
     toastMsg('已清空该房间电费记录');
   }
 
-  win.__powerWeb = async function (ok, powerBase) {
+  win.__powerWeb = async function (ok, powerInfo) {
     if (!ok) {
       toastMsg('已取消电费登录');
       return;
     }
-    if (powerBase && typeof powerBase === 'string') {
-      var clean = powerBase.trim().replace(/\/+$/, '');
-      if (/^https?:\/\//i.test(clean)) {
-        S.activeBase = clean;
-        S.channel = clean.indexOf('vpn.nynu.edu.cn') >= 0 ? 'vpn' : 'direct';
-        syncCookiesFor(clean);
-      }
+    var raw = typeof powerInfo === 'string' ? powerInfo.trim() : '';
+    var targetEntry = '';
+    var targetBase = '';
+    if (raw.indexOf('ticket:') === 0) {
+      targetEntry = raw.slice(7);
+      var idx = targetEntry.toLowerCase().indexOf('/outindex/power');
+      if (idx > 0) targetBase = targetEntry.slice(0, idx);
+    } else if (raw.indexOf('vpn:') === 0) {
+      targetEntry = raw.slice(4);
+      var vIdx = targetEntry.toLowerCase().indexOf('/outindex/power');
+      if (vIdx > 0) targetBase = targetEntry.slice(0, vIdx);
+    } else if (/^https?:\/\//i.test(raw)) {
+      targetBase = raw.replace(/\/+$/, '');
+      targetEntry = targetBase + '/outIndex/power';
     }
+
+    if (targetBase) {
+      S.activeBase = targetBase;
+      S.channel = targetBase.indexOf('vpn.nynu.edu.cn') >= 0 ? 'vpn' : 'direct';
+    }
+
+    toastMsg('登录成功，正在无头换票读取电费…');
+    if (targetEntry) {
+      var ex = await powerExchangeNative(targetEntry, targetBase);
+      if (ex && ex.ok && ex.base) {
+        S.activeBase = ex.base;
+        S.channel = ex.base.indexOf('vpn.nynu.edu.cn') >= 0 ? 'vpn' : 'direct';
+      } else if (ex && !ex.ok && ex.status >= 400) {
+        S.err = '服务端拒绝了电费入口（' + (ex.error || ('HTTP ' + ex.status)) + '）';
+        renderUI();
+        toastMsg(S.err, 5000);
+        return;
+      }
+      syncCookiesFor(S.activeBase || targetBase);
+    }
+
     S.mode = S.channel || 'auto';
-    toastMsg('登录成功，正在读取电费…');
     await refresh(true);
     S.mode = 'auto';
   };

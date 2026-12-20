@@ -1081,6 +1081,10 @@ public class WebActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView v, String u, Bitmap fav) {
+                if (goalPower && maybeFinishPowerWithIntercept(u)) {
+                    try { v.stopLoading(); } catch (Throwable ignored) { }
+                    return;
+                }
                 prog.setVisibility(View.VISIBLE);
                 prog.setProgress(0);
                 // 新的一轮加载开始了：先当它没事，真失败会在 onReceivedError 里翻牌。
@@ -1177,22 +1181,7 @@ public class WebActivity extends Activity {
                     }
                     return;
                 }
-                if (goalPower && !powerAutoJumped && isNynuVpnPortalHome(u)) {
-                    powerAutoJumped = true;
-                    try {
-                        Toast.makeText(WebActivity.this, "WebVPN 登录成功，正在自动进入电费页面…",
-                                Toast.LENGTH_SHORT).show();
-                    } catch (Throwable ignored) { }
-                    if (web != null) {
-                        web.postDelayed(new Runnable() {
-                            @Override
-                            public void run() {
-                                try {
-                                    if (web != null) web.loadUrl(NYNU_VPN_POWER_ENTRY);
-                                } catch (Throwable ignored) { }
-                            }
-                        }, 300);
-                    }
+                if (goalPower && maybeFinishPowerWithIntercept(u)) {
                     return;
                 }
                 if (goalPower && isPowerHome(u)) {
@@ -1330,7 +1319,11 @@ public class WebActivity extends Activity {
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
-                return handleUrl(req.getUrl().toString());
+                String u = req.getUrl().toString();
+                if (goalPower && maybeFinishPowerWithIntercept(u)) {
+                    return true;
+                }
+                return handleUrl(u);
             }
         });
 
@@ -3462,6 +3455,36 @@ public class WebActivity extends Activity {
     }
 
     /** 已登录到南阳师范学院 WrdVPN 门户首页（非登录页、非 /authserver/、非 /nysfjw/）。 */
+    /** 拦截 WebVPN 首页或带 ticket 的 /outIndex/power，立即关窗交给 NativeBridge.powerExchange 换票，避免 WebView 触发 Nginx 403。 */
+    private boolean maybeFinishPowerWithIntercept(String u) {
+        if (u == null || u.isEmpty() || powerAutoJumped) return false;
+        String low = u.toLowerCase(java.util.Locale.ROOT);
+        if (low.contains("authserver.nynu.edu.cn/authserver/login")
+                || low.contains("vpn.nynu.edu.cn/login")
+                || low.contains("cas_login=true")) {
+            return false;
+        }
+        String result = "";
+        if (low.contains("/outindex/power") && low.contains("ticket=")) {
+            result = "ticket:" + u;
+        } else if (isNynuVpnPortalHome(u)) {
+            result = "vpn:" + NYNU_VPN_POWER_ENTRY;
+        } else {
+            return false;
+        }
+        powerAutoJumped = true;
+        persistBack("https://authserver.nynu.edu.cn/authserver/");
+        persistBack("https://vpn.nynu.edu.cn/");
+        persistBack("https://dk.nynu.edu.cn/");
+        try {
+            Intent res = new Intent();
+            res.putExtra(RESULT_POWER_BASE, result);
+            setResult(RESULT_OK, res);
+        } catch (Throwable ignored) { }
+        finish();
+        return true;
+    }
+
     /** 从 /member/power 地址提取基址（直连：https://dk.nynu.edu.cn；WebVPN：https://vpn.nynu.edu.cn/https/...）。 */
     private static String extractPowerBase(String u) {
         if (u == null || u.isEmpty()) return "";
