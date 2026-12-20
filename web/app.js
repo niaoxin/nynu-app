@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.12';
-const APP_CODE = 13;
+const APP_VERSION = '0.1.13';
+const APP_CODE = 14;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -3639,11 +3639,9 @@ function switchTab(name) {
   while (SUB_PARENT[hl]) hl = SUB_PARENT[hl];
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === hl));
   if (name === 'exams') {
-    if (CFG.examView === 'mooc') CFG.examView = 'cx';
-    renderExamView(); renderExams(); renderGrades();
-    if (!CFG.examView || CFG.examView === 'cx') cxEnter();
-    // 随堂练习快查（0.52.3 v6）：进这一页顺手问一次「今天这几门课现在有没有
-    // 正在进行的练习/签到」。不 await、不挡渲染，失败就当没查（见 cxLiveRun）。
+    CFG.examView = 'cx';
+    renderExamView();
+    cxEnter();
     cxLiveRun();
   }
   if (name === 'me') renderMe();
@@ -9512,16 +9510,11 @@ function renderExamChips(terms) {
  * 🔴 选中的视图记进 CFG（`examView`）：连着看成绩的那几天，
  *    不该每次进来都先点一下「成绩」。默认是「学习通」。
  */
-const EX_VIEWS = ['cx', 'exam', 'grade', 'credit'];
-// 这个映射就是「分类」本身。改分类只改这里，不用动渲染。
-const EX_GROUP = {
-  cx: '外部平台',
-  exam: '学校平台', grade: '学校平台', credit: '学校平台',
-};
-const EX_NAME = { cx: '学习通',
-                  exam: '考试', grade: '成绩', credit: '学分' };
-// 页面标题跟着选中的那一格走
-const EX_HEAD = { cx: '学习', exam: '考试', grade: '成绩', credit: '学分' };
+// 南师通：学习页仅保留学习通，已移除考试 / 成绩 / 学分视图
+const EX_VIEWS = ['cx'];
+const EX_GROUP = { cx: '外部平台' };
+const EX_NAME = { cx: '学习通' };
+const EX_HEAD = { cx: '学习' };
 
 /** 导航条：同一组里的连着画，组与组之间画一道竖线。
  *
@@ -9536,6 +9529,18 @@ const EX_HEAD = { cx: '学习', exam: '考试', grade: '成绩', credit: '学分
 function renderExNav(cur) {
   const box = $('exNav');
   if (!box) return;
+  const eb = $('exGroup');
+  if (eb) {
+    const g = EX_GROUP[cur] || '';
+    eb.textContent = g;
+    eb.hidden = !g;
+  }
+  if (EX_VIEWS.length <= 1) {
+    box.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+  box.hidden = false;
   let html = '';
   let last = '';
   EX_VIEWS.forEach((k) => {
@@ -9548,13 +9553,6 @@ function renderExNav(cur) {
             esc(EX_NAME[k]) + '</button>';
   });
   box.innerHTML = html;
-  // 标题旁边那个眉标：这一格属于哪一类。空值不画（防以后加视图忘了填）。
-  const eb = $('exGroup');
-  if (eb) {
-    const g = EX_GROUP[cur] || '';
-    eb.textContent = g;
-    eb.hidden = !g;
-  }
   box.querySelectorAll('.exnav-b').forEach((b) => {
     b.addEventListener('click', () => {
       if (b.dataset.view === CFG.examView) return;
@@ -9571,18 +9569,13 @@ function renderExNav(cur) {
 
 function renderExamView() {
   const v = EX_VIEWS.indexOf(CFG.examView) >= 0 ? CFG.examView : 'cx';
-  EX_VIEWS.forEach((k) => {
+  ['cx', 'exam', 'grade', 'credit'].forEach((k) => {
     const el = $('exView' + k.charAt(0).toUpperCase() + k.slice(1));
     if (el) el.hidden = (k !== v);
   });
   $('exHead').textContent = EX_HEAD[v] || '学习';
   renderExNav(v);
   if (v === 'cx') cxPaint();
-  // 进这一格就顺手读一次（moocEnter 内部自己防重入、按新鲜度决定要不要重扫）。
-  // 🔴 这里不能只写 moocPaint：那只会把「正在读」画出来，没人去读。
-  if (v === 'mooc') moocEnter();
-  if (v === 'grade') renderGrades();
-  if (v === 'credit') renderCredit();
 }
 
 function setExamView(v) {

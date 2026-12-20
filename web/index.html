@@ -250,7 +250,7 @@
 
          以后再接平台：往「外部平台」那组里加一颗 chip 就行，
          学校那组一个字都不用动。 -->
-    <div class="exnav" id="exNav"></div>
+    <div class="exnav" id="exNav" hidden></div>
 
     <!-- ---------------- 外部平台（学习通 / 中国大学 MOOC / 以后更多） --------
          只读 —— 不签到、不刷课、不自动答题、不代交。
@@ -269,8 +269,8 @@
            它们的「可信度」和「更新节奏」都不一样：教务一个学期才变动几次，
            平台天天有作业。混在一起会让人分不清哪条该今天处理。 -->
 
-    <!-- ---------------- 考试视图 ---------------- -->
-    <div id="exViewExam">
+    <!-- ---------------- 考试视图（南师通：已隐藏） ---------------- -->
+    <div id="exViewExam" hidden style="display:none !important">
       <!-- 选学期。放在 empty / body 两个分支**外面**：
            某一学期没排考时列表是空的，chip 要是也跟着藏起来，
            人就再也切不回别的学期了。 -->
@@ -299,8 +299,8 @@
       </div>
     </div>
 
-    <!-- ---------------- 成绩视图 ---------------- -->
-    <div id="exViewGrade" hidden>
+    <!-- ---------------- 成绩视图（南师通：已隐藏） ---------------- -->
+    <div id="exViewGrade" hidden style="display:none !important">
       <div class="empty" id="grEmpty" hidden>
         <div class="empty-ico">
           <svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="M8 15l4-5 3 3 4-6"/></svg>
@@ -336,11 +336,8 @@
       </div>
     </div>
 
-    <!-- ---------------- 学分视图 ----------------
-         培养计划（应修）和成绩（已修）对出来的进度。
-         放在这里而不是底部 tab：它跟成绩是同一件事的两种看法，
-         一学期看两三次，不值得再占一个常驻入口。 -->
-    <div id="exViewCredit" hidden>
+    <!-- ---------------- 学分视图（南师通：已隐藏） ---------------- -->
+    <div id="exViewCredit" hidden style="display:none !important">
       <div class="empty" id="crEmpty" hidden>
         <div class="empty-ico">
           <svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="M8 15l4-5 3 3 4-6"/></svg>
