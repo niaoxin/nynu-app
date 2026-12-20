@@ -6,7 +6,7 @@ import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 
 /**
- * 收钉钉 / 完美校园的通知。用户授权「通知使用权」后由系统绑定（2026-11-13）。
+ * 收钉钉的通知。用户授权「通知使用权」后由系统绑定（2026-11-13）。
  *
  * 0.55.0 起这里**还顺带收取件码**：短信 / 微信 / 快递 App 的那条通知交给
  * {@link ParcelCapture}。没有再注册第二个监听服务 —— 见 ParcelCapture 类注释，

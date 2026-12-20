@@ -52,6 +52,7 @@
     dingWork: 'com.alibaba.work.android',   // 钉钉专属版
     ilife: 'com.cloudora.android',          // 慧生活798
     waterWidget: 'com.water.widget',        // WaterWidget
+    ujing: 'com.midea.vm.washer',           // U净洗衣（南阳师范学院宿舍洗衣机）
     wechat: 'com.tencent.mm'                // 微信（宿舍电费查询/充值小程序）
   };
 

@@ -112,10 +112,8 @@
         <package android:name="com.alibaba.android.rimet" />
         <package android:name="com.alibaba.work.android" />
 
-        <!-- 完美校园（0.52.1 v15）。校园卡的消费/充值提醒走通知监听，
-             查账走它自己的账号。这里是为了能判断装没装、能一键拉起来。
-             ⚠️ 和 NativeBridge.ALLOWED_APPS / Ding.PKGS 是同一份，三处一起改。 -->
-        <package android:name="com.newcapec.mobile.ncp" />
+        <!-- U净洗衣（南阳师范学院宿舍洗衣机） -->
+        <package android:name="com.midea.vm.washer" />
         <!-- 今日校园 & 微信（宿舍电费查询/充值在微信小程序） -->
         <package android:name="com.wisedu.cpdaily" />
         <package android:name="com.tencent.mm" />

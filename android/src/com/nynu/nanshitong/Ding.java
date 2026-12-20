@@ -50,7 +50,6 @@ final class Ding {
     static final String[] PKGS = {
             "com.alibaba.android.rimet",
                         "com.alibaba.work.android",
-            "com.newcapec.mobile.ncp",
     };
 
     /**
@@ -64,7 +63,6 @@ final class Ding {
     private static final String[] PREFIXES = {
             "com.alibaba.android.rimet.",
             "com.alibaba.work.android.",
-            "com.newcapec.",
     };
 
     private static final String PREF = "nst_ding";
@@ -99,7 +97,7 @@ final class Ding {
      */
     static String srcOf(String pkg) {
         if (!isDing(pkg)) return null;
-        return pkg.startsWith("com.newcapec.") ? "wanxiao" : "ding";
+        return "ding";
     }
 
     private static SharedPreferences prefs(Context c) {

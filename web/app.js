@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.5';
-const APP_CODE = 6;
+const APP_VERSION = '0.1.6';
+const APP_CODE = 7;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -4457,7 +4457,7 @@ function dingPaint() {
   if (!granted) {
     // 权限列表里那一项叫「南师通」，不叫钉钉 —— 这里把名字给出来，
     // 用户才知道该勾哪一个。两家一起说：勾一次两个都收。
-    sub.textContent = '开启后，钉钉、完美校园的消息在这里也能看到';
+    sub.textContent = '开启后，钉钉的消息在这里也能看到';
     act.textContent = '去开启';
     act.dataset.act = 'grant';
     list.hidden = true;
@@ -4465,7 +4465,7 @@ function dingPaint() {
     return;
   }
 
-  const items = api.list();
+  const items = api.list().filter((i) => String(i.s || '') !== 'wanxiao');
   if (!items.length) {
     sub.textContent = '已开启，最近没有新消息';
     act.textContent = '去钉钉';
@@ -4479,10 +4479,7 @@ function dingPaint() {
   // 条数写在副标题里：用户要能判断「是不是漏了」。
   // 完美校园那条单独点一下 —— 校园卡的消费通知和「谁找我」不是一回事，
   // 混在一个数字里，用户会以为钉钉里有一堆未读。
-  const nw = items.filter((i) => String(i.s || '') === 'wanxiao').length;
-  sub.textContent = '最近 ' + items.length + ' 条'
-    + (nw ? '（其中校园卡 ' + nw + ' 条）' : '')
-    + ' · 只存在本机，不上传';
+  sub.textContent = '最近 ' + items.length + ' 条 · 只存在本机，不上传';
   // 有列表时这个按钮还是「清空」（用户最常想干的是清掉）。
   // 「打开对应 App」挪到**点某一条**上 —— 点哪条就开哪个，比一个
   // 固定写死「去钉钉」的按钮准。空列表时按钮才变「去…」。
@@ -12824,30 +12821,7 @@ function accRows() {
   // 而它恰好是「每登一次就把微信小程序顶下去」的那个账号，更该摆在明面上。
   // 密码在 Keystore 的独立一格（`xl.pwd`），手机号另存（`zt.xlphone`）：
   // 两个都在才算真登录，只认一个会画出一行「已登录」却点不进洗衣房。
-  const xlPhone = String(store.get(KEY.xlPhone, '') || '');
-  const xlOn = !!(XL.cred || xlCred());
-  rows.push({
-    id: 'xl', k: '笑联洗衣',
-    on: xlOn,
-    text: xlOn
-      ? (xlPhone ? wtMaskPhone(xlPhone) + ' · 已登录' : '已登录')
-      : (xlPhone ? '还没登录 · 看空机、看洗到哪' : '还没登录 · 洗衣房要用它'),
-    act: xlOn ? '退出' : '登录',
-  });
-
-  // 完美校园，**排最后一行**（2026-11-22 用户：「把它的账号登录排到末尾，
-  // 并标上不推荐登录，因为没什么用」）。
-  // 为什么它不配占前面：余额和流水那条接口本来就没公开（见 10329 那段），
-  // 登进去只能看到「我是谁」，校园卡真正的用处一个都给不了 ——
-  // 摆在教务、学习通、门户那些能办事的旁边，等于拿同样的视觉重量骗人点。
-  // 🔴 「不推荐登录」只在**没登过**的时候标：已经登进去的人再看到这句话，
-  //    只会觉得被嫌弃。
-  const w = wxRow();
-  rows.push({
-    id: 'wx', k: '完美校园', on: w.on, text: w.text, act: w.act,
-    note: w.on ? '' : '不推荐登录',
-  });
-
+  // 南师通：已移除笑联洗衣与完美校园账号入口（学校洗衣机使用 U净 App，见功能页快捷入口）。
   return rows;
 }
 
@@ -18617,7 +18591,17 @@ function xlPollStop() {
 
 // ---------------------------------------------------------------- 交互
 
-$('wsEnter').addEventListener('click', () => { switchTab('wash'); });
+$('wsEnter').addEventListener('click', () => {
+  const pkg = 'com.midea.vm.washer';
+  if (window.Android && typeof window.Android.openApp === 'function') {
+    const r = String(window.Android.openApp(pkg) || '');
+    if (r === 'ok') return;
+    if (r === 'notinstalled') { toast('手机上还没安装 U净'); return; }
+    toast('打开 U净 失败：' + r);
+    return;
+  }
+  toast('请在手机 App 中打开 U净（' + pkg + '）');
+});
 $('wsBack').addEventListener('click', () => { switchTab('campus'); });
 $('wsRefresh').addEventListener('click', () => {
   if (!$('wsLogin').hidden) { xlRun(); return; }
