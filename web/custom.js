@@ -473,7 +473,7 @@
   var CAMPUS = [
     { k: 'pair', n: '饮水余额', s: '顶部余额卡片', ids: ['cpPair'] },
     { k: 'biglist', n: '饮水机 · 取快递 · 空调电量', s: '三个主要功能入口', ids: ['nstBigList'] },
-    { k: 'chips', n: '校园服务 · U净洗衣', s: '底部小入口', ids: ['cpChips'] }
+    { k: 'chips', n: 'U净洗衣', s: '底部小入口', ids: ['cpChips'] }
   ];
 
   function campusOrder(layout) {

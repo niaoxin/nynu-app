@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.11';
-const APP_CODE = 12;
+const APP_VERSION = '0.1.12';
+const APP_CODE = 13;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -3631,7 +3631,7 @@ function switchTab(name) {
   // 场地预约：第一次进这一页才去读（别在启动时打人家的服务器）。
   // 跨过零点的话 hvEnter 自己会重拉，因为「今天」翻页了。
   if (name === 'rooms') return switchTab('schedule');
-  if (name === 'venue' || name === 'wiki' || name === 'school' || name === 'notice') return switchTab('campus');
+  if (name === 'venue' || name === 'wiki' || name === 'school' || name === 'notice' || name === 'services') return switchTab('campus');
   // 🔴 子页可能套两层（学校应用 → 它的列表页 / 请假页），要一路上溯到 tab 为止。
   //    只取一层的话，`schlist`、`leave` 的父级是 `school`，而 `school` 本身
   //    不是 tab —— 底部一颗都不亮（v30 进列表页以后五个 tab 全灰，实拍抓到）。
@@ -3654,17 +3654,18 @@ function switchTab(name) {
   // 财务处的状态是本机存的，读一下就有（不打学校服务器），所以和慧生活一起刷。
   if (name === 'accounts') {
     renderAccounts(); wtStateRefresh();
-    // 这一页上就摆着「财务处 · 已连接」那一行，点它下一步就是账单和电费记录。
-    // 先把记录取回来 —— 真点进去时那一屏是现成的（见 cwRecWarm）。
-    cwStateRefresh(false).then(() => {
-      renderAccounts();
-      if (CW.on) cwRecWarm().catch(() => {});
-    });
   }
   if (name === 'feedback') renderFeedback();
   if (name === 'wiki') renderWikiPage();
-  // 功能：直饮水是这一页的主体，先画本机缓存再探一次网（见 renderWater）
-  if (name === 'campus') { renderCampus(); renderWater(); pcBrief(); }
+  // 功能：先让滑页动画跑完再刷直饮水与快递摘要，避免切页主线程卡顿
+  if (name === 'campus') {
+    paintMiniWallets();
+    setTimeout(() => {
+      if (CUR_PAGE !== 'campus') return;
+      renderWater();
+      pcBrief();
+    }, PG_TAB_MS + 20);
+  }
   // 取快递（二级页，0.55.0）：纯本地数据，读一次就有，不打任何服务器。
   // 每次进来都重读 —— 通知可能就在刚才那几分钟里到的。
   if (name === 'parcel') {
@@ -11200,11 +11201,6 @@ function renderMe() {
   //    「为什么还是已连三个」。数字和账号页必须是同一份数据，否则加一行
   //    账号就必然漏一次，且不报错、没人发现。
   paintAccCount();
-  // 🔴 财务处的状态是**本机存的**（读一下就有，不打学校服务器），
-  //    但它默认要等开机预热 1.2 秒才读。人一点进「我的」，这行就已经画完了，
-  //    数字里少一个财务处 —— 判据就是这么红的（'已连 2 个'，该是 3 个）。
-  //    没读过就顺手读一次，读完把数字补上。
-  if (!CW.at) cwStateRefresh(false).then(paintAccCount);
 
   if (!bound) return;
 
@@ -12732,7 +12728,6 @@ function accState() {
 const ACC_SYS = [
   { id: 'jw', k: '教务系统', host: 'nysyjw.nynu.edu.cn' },
   { id: 'cx', k: '学习通', host: 'chaoxing.com' },
-  { id: 'portal', k: '校园门户', host: '待适配' },
 ];
 
 /* 慧生活那两个账号的状态是 `/api/water/state` 给的，以前只有进「功能」页
@@ -12801,25 +12796,7 @@ function accRows() {
     text: say[s.id], act: act[s.id],
   }));
 
-  // 财务处（2026-11-16 用户：「把登录财务处的账号也归入账号管理」）。
-  // 它的密码和教务、学习通都不是一套，本来就是**第四个学校账号**，
-  // 却只在「校园服务 → 缴费」那条路上要人临时输一次 —— 输完就没处管了。
-  // 🔴 排在三个学校系统后面、第三方前面：用户是靠位置认这几行的。
-  // 🔴 学号显示用后端打过码的那份（`CW.st.xh`），别在这儿再拼一遍。
-  rows.push({
-    id: 'cw', k: '财务处',
-    on: !!CW.on,
-    // 🔴 `broken` = 本机存着登录、但这次读不出来了（Keystore 换过 / 数据被清）。
-    //    以前这种情况被当成「没登录」，界面和真没登录一模一样 ——
-    //    用户的体验就是「我明明登过，为什么又要登」，而且一句解释都没有。
-    warn: !!CW.broken,
-    text: CW.on
-      ? ('已连接' + (CW.st && CW.st.xh ? ' · ' + CW.st.xh : ''))
-      : (CW.broken ? '本机存着登录，这次读不出来 · 请重新登录'
-                   : '还没登录 · 查欠费、电费要用它'),
-    act: CW.on ? '断开' : (CW.broken ? '重新登录' : '登录'),
-  });
-
+  // 南师通：已移除「校园门户」与「财务处」账号行
   // 完美校园（v15）：2026-11-22 用户要求挪到**最后一行**，理由见下面那处 push。
 
 
@@ -17844,7 +17821,7 @@ $('cpAppsToggle').addEventListener('click', () => {
 // 用户原话：「校园服务做成二级界面也做一下吧」——展开后是半屏，而这一页的
 // 主体是接水。id 仍叫 cpMoreToggle（判据和入口都按它走），但动作已经从
 // 「切换 hidden」改成「进那一页」。
-$('cpMoreToggle').addEventListener('click', () => { switchTab('services'); });
+if ($('cpMoreToggle')) $('cpMoreToggle').addEventListener('click', () => { switchTab('campus'); });
 /* ==================== 取快递（0.55.0）====================
    数据全部来自**本机通知栏**（原生 `ParcelCapture` 抄下来的），这一页
    不打任何网络请求 —— 所以它没有 loading、没有失败态、断网也能看。
@@ -26037,19 +26014,7 @@ async function renderWater() {
   // 顶部两张小卡：先用手里有的数画一次，再让两边各自补。
   // 不 await —— 卡是入口，不该为一次余额查询挡住「接水」那一屏。
   paintMiniWallets();
-  // 🔴 校园卡那张挪去「我的 → 账号管理」了，这里**不许再调 wxCardLoad**：
-  //    完美校园单会话，一进页面就去查余额 = 把用户手机上的官方 App 顶下去。
-  //    电费是财务处的，60 秒内重复进来不重读（节流在 cwStateRefresh 里）。
-  cwStateRefresh(false).then(() => {
-    paintMiniWallets();
-    // 这一页上就摆着电费那张小卡，点它下一步是账单、再下一步是两张记录。
-    // 先把记录取着 —— 真点进去时不用等（见 cwRecWarm）。
-    if (CW.on) {
-      cwRecWarm().catch(() => {});
-      // 进这一页顺手看一眼电量：不足六小时不发请求，只把手上这条落到曲线上。
-      cwSampleTick().catch(() => {});
-    }
-  });
+  // 南师通：已移除财务处电费与校园门户状态查询
   // 有会话就接着盯账单（切走时 switchTab 会停掉，回来这里再起）
   if (WT.live) wtLiveStartPoll();
 
@@ -29100,21 +29065,7 @@ function warmCommonPages() {
       if (CUR_PAGE === 'campus' && st) wtApplyState(st, true);
     }).catch(() => {});
   }
-  // 校园页：门户状态没问过就先问一次（本地那份，不联网）。
-  // 🔴 必须 quiet：开机那会儿用户还没问过任何事，读不到就弹一句
-  //    「校园数据没读上来」是他没要的 —— 还会顶掉同一时刻该说的别的提示
-  //    （2026-11-16 `check_bind_state` 就是这么红的）。
-  if (CAMPUS.state === null && !CAMPUS.busy) loadCampus(false, true);
-  // 财务处：本地存的那份，读一下就让电费那张卡有数。
-  cwStateRefresh(true).then(() => {
-    paintMiniWallets();
-    // 上次读数超过六小时就自己量一次（曲线的那一笔，见 cwSampleTick）。
-    // 不 await：开机这一趟不该为用户看不见的一件事多等一秒。
-    cwSampleTick().catch(() => {});
-    if (CUR_PAGE === 'accounts') renderAccounts();
-    // 「我的」那行的「已连 N 个」也要跟着补一个 —— 它可能在这份状态之前就画完了。
-    else paintAccCount();
-  }).catch(() => {});
+  // 南师通：已移除校园门户与财务处开机预热
 }
 
 async function boot() {
@@ -29152,7 +29103,7 @@ async function boot() {
   //    `/api/portal/status` 只做本地判断 + 顺手调一次保活；保活自己限频
   //    （2 小时一次）、不 await、失败不出声 —— 既不拖慢开机，也不会弹什么。
   //    （这也是为什么这里只要触发、不要结果。）
-  if (NATIVE) { api('/api/portal/status').catch(() => {}); }
+  // 南师通：已移除校园门户开机保活
   // 校历的学期头可点（0.33.0）。#calBody 这个元素本身不随重画换掉
   // （换的只是 innerHTML），所以挂一次就够 —— 挂在里面会越积越多。
   $('calBody').addEventListener('click', (e) => {
@@ -29240,7 +29191,7 @@ async function boot() {
   // 0.44.0：标签栏红点撤了，这里不再画点。
   // 校园页也预热：这条只问一次本地状态（不探网），然后把本机缓存画出来。
   // 等用户点进「校园」时就是现成的，不用再等一次往返。
-  loadCampus(false);
+  // 南师通：已移除校园门户开机预热
   // 学习通：只问本地状态（不联网、不扫描），让「我的」那一行显示得对。
   // 真正的扫描要 40 秒，必须用户点了才跑。
   cxRefresh(true);

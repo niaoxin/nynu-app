@@ -6022,7 +6022,7 @@ html[data-theme="dark"] .lvwarn { background: rgba(255, 159, 10, .16); color: #f
 .cpchips {
   /* 🔴 2026-11-29 起是**四颗**（多一颗「洗衣房」）。改成 4 列而不是换行：
      功能页最缺的就是高度，两行 58px 会直接把接水那张卡挤出屏幕。 */
-  display: grid; grid-template-columns: repeat(2, 1fr);
+  display: grid; grid-template-columns: 1fr;
   gap: 8px; margin: 0 2px var(--gap-card);
 }
 .cpchip {
