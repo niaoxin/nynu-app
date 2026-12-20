@@ -630,7 +630,7 @@
           </span>
           <span class="nst-bigtxt">
             <b>宿舍电费</b>
-            <i id="nstPowerBrief">查剩余电量 · 直连 / WebVPN</i>
+            <i id="nstPowerBrief">记录电量 · 日/月消耗统计</i>
           </span>
           <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
         </button>
@@ -1173,65 +1173,46 @@
     </div>
   </section>
 
-  <!-- ================= 宿舍电费（二级页，随行校园 CAS + WebVPN 双通道）================= -->
+  <!-- ================= 宿舍电费（二级页：官方客户端快捷跳转 + 长期记录与日/月统计）================= -->
   <section class="page" id="page-power" hidden>
     <header class="pagehead">
       <button class="ghost-btn back" id="pwBack" aria-label="返回功能">
         <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
       </button>
       <h1>宿舍电费</h1>
-      <button class="ghost-btn" id="pwRefresh" aria-label="刷新">
-        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
-      </button>
     </header>
 
     <div class="scroll">
       <div class="card wtpad pw-hero">
         <div class="pw-hero-top">
           <span class="pw-label">剩余电量</span>
-          <span class="pw-tag" id="pwChannelTag">双通道自动</span>
+          <span class="pw-tag">本地长期记录</span>
         </div>
         <div class="pw-bal"><span id="pwBalVal">--</span><small> 度</small></div>
-        <div class="pw-meta" id="pwBalRoom">请选择并保存宿舍</div>
+        <div class="pw-meta" id="pwBalRoom">查完电量后在下方记一笔</div>
         <div class="pw-time" id="pwBalTime"></div>
         <div class="pw-actions">
-          <button type="button" class="pw-btn pw-btn-primary" id="pwBtnRefreshCard">刷新电量</button>
-          <button type="button" class="pw-btn pw-btn-ghost" id="pwRecharge">官方充值页</button>
+          <button type="button" class="pw-btn pw-btn-primary" id="pwOpenCpdaily">打开今日校园</button>
+          <button type="button" class="pw-btn pw-btn-ghost" id="pwOpenWechat">打开微信查电费</button>
         </div>
+        <p class="pw-hint">学校电费入口（dk.nynu.edu.cn）服务端限制仅在官方客户端内访问，暂不支持第三方免登直连。查到余额后在下方记一笔即可长期自动统计。</p>
       </div>
 
-      <div class="card wtpad" id="pwLoginBox">
-        <h2>登录统一身份认证</h2>
-        <p class="sub">电费查询与教务共用统一身份认证（支持校外 WebVPN 与校内直连自动切换），登录后自动拉取校区、楼栋与剩余电量。</p>
-        <p class="pw-msg" id="pwStatusMsg"></p>
-        <div class="pw-actions">
-          <button type="button" class="pw-btn pw-btn-primary" id="pwLoginVpn">WebVPN 网页登录</button>
-          <button type="button" class="pw-btn pw-btn-ghost" id="pwLoginDirect">校内直连登录</button>
-        </div>
-      </div>
-
-      <div class="card wtpad" id="pwMainBox" hidden>
-        <h2>选择宿舍</h2>
+      <div class="card wtpad">
+        <h2>记一笔电量</h2>
         <div class="pw-field">
-          <label for="pwArea">校区</label>
-          <select id="pwArea" class="pw-select"><option value="">请选择校区</option></select>
+          <label for="pwRoomInput">宿舍名称（支持多个房间切换）</label>
+          <input id="pwRoomInput" class="pw-input" type="text" placeholder="例如：西区某楼 302">
         </div>
         <div class="pw-field">
-          <label for="pwBuild">楼栋</label>
-          <select id="pwBuild" class="pw-select"><option value="">请选择楼栋</option></select>
+          <label for="pwRemInput">当前剩余电量（度）</label>
+          <input id="pwRemInput" class="pw-input" type="number" step="0.01" inputmode="decimal" placeholder="输入官方显示的剩余电量，例如 42.50">
         </div>
-        <div class="pw-field">
-          <label for="pwFloor">楼层</label>
-          <select id="pwFloor" class="pw-select"><option value="">请选择楼层</option></select>
-        </div>
-        <div class="pw-field">
-          <label for="pwRoom">房间</label>
-          <select id="pwRoom" class="pw-select"><option value="">请选择房间</option></select>
-        </div>
-        <button type="button" class="pw-btn pw-btn-primary pw-full" id="pwSaveRoom">保存为默认宿舍</button>
+        <button type="button" class="pw-btn pw-btn-primary pw-full" id="pwRecordBtn">记录今日电量</button>
       </div>
 
       <div class="card wtpad" id="pwStatsCard">
+        <div class="pw-room-tabs" id="pwRoomTabs" hidden></div>
         <div class="pw-stats">
           <div class="pw-stat">
             <span class="pw-stat-lbl" id="pwStatDayLbl">每日消耗</span>
@@ -1248,7 +1229,7 @@
             <b class="pw-stat-val" id="pwStatCount">0 天</b>
           </div>
         </div>
-        <div class="pw-stat-note" id="pwStatNote">每天自动记录 1 次，数据仅存本机</div>
+        <div class="pw-stat-note" id="pwStatNote">每天保留 1 条最新记录，数据仅存本机</div>
       </div>
 
       <div class="card wtpad" id="pwHistCard">
@@ -1257,7 +1238,7 @@
           <button type="button" class="pw-hist-clear" id="pwHistClear" hidden>清空</button>
         </div>
         <div class="pw-hist-list" id="pwHistList">
-          <div class="pw-hist-empty">暂无该房间的电费记录，选择房间后将自动长期保存。</div>
+          <div class="pw-hist-empty">暂无记录。先点上方打开今日校园或微信查到电量，再在「记一笔电量」保存。</div>
         </div>
       </div>
     </div>
