@@ -237,6 +237,12 @@ public class NativeBridge {
             c.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
             c.setRequestProperty("Accept",
                     "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+            // 南阳师范学院（青果教务 / 统一认证）：直接把 WebView CookieManager 里的真实 Cookie 带上，
+            // 避免 java.net CookieStore 与 WebKit 之间因 Domain/Path/Scheme 差异漏掉 JSESSIONID。
+            String wkCk = webCookieFor(fullUrl);
+            if (wkCk != null && !wkCk.isEmpty()) {
+                c.setRequestProperty("Cookie", wkCk);
+            }
             if (referer != null && !referer.isEmpty()) {
                 // 绝对地址的 referer 也按原样用，不然会拼成
                 // http://jwglxt.nynu.edu.cnhttp://www.nynu.edu.cn 这种鬼东西
@@ -281,6 +287,10 @@ public class NativeBridge {
                         c2.setReadTimeout(30000);
                         c2.setRequestProperty("User-Agent", UA);
                         c2.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
+                        String wkCk2 = webCookieFor(next);
+                        if (wkCk2 != null && !wkCk2.isEmpty()) {
+                            c2.setRequestProperty("Cookie", wkCk2);
+                        }
                         code = c2.getResponseCode();
                         text = readAll(code >= 400 ? c2.getErrorStream() : c2.getInputStream(),
                                 c2.getContentType());
@@ -304,6 +314,20 @@ public class NativeBridge {
             return o.toString();
         } finally {
             c.disconnect();
+        }
+    }
+
+    /** 仅对南阳师范学院域读取 WebView CookieManager 的真实 Cookie，供原生 HttpURLConnection 直接携带。 */
+    private static String webCookieFor(String url) {
+        if (url == null || url.isEmpty()) return null;
+        try {
+            String host = new URL(url).getHost();
+            if (host == null) return null;
+            String low = host.toLowerCase(java.util.Locale.ROOT);
+            if (!low.equals("nynu.edu.cn") && !low.endsWith(".nynu.edu.cn")) return null;
+            return CookieManager.getInstance().getCookie(url);
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 

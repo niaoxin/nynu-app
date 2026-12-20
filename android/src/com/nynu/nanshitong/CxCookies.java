@@ -194,6 +194,7 @@ public final class CxCookies {
                         "http://" + host + "/"
                     };
                 }
+                int hostN = 0;
                 for (String probe : probes) {
                     String line;
                     try {
@@ -217,12 +218,15 @@ public final class CxCookies {
                             ck.setPath("/");
                             store.add(new java.net.URI(scheme + host + "/"), ck);
                             n++;
+                            hostN++;
                             // 🔴 同一个名字、值不一样的**旧那条必须删掉**。
                             purgeStale(store, name, val, host);
                         } catch (Throwable ignored) {
                             // 这一条写不进去就跳过
                         }
                     }
+                    // 优先命中的更具体路径（如 /nysfjw/）直接生效，避免后面根路径的旧 Cookie 反向覆盖！
+                    if (hostN > 0) break;
                 }
             }
         } catch (Throwable ignored) {

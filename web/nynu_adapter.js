@@ -524,9 +524,26 @@
     if (!r) return true;
     var url = String(r.url || '');
     var body = String(r.body || '');
+    if (r.status === 401 || r.status === 403) return true;
     if (/authserver\.nynu\.edu\.cn|caslogin|login\.jsp|login\.action/i.test(url)) return true;
-    if (/统一身份认证|重新登录|登录超时/.test(body) && !/id=["']?mytable["']?/i.test(body)) return true;
+    // 页面本身已有课表表单 / 表格 / 隐藏学号参数，绝不是未登录页！
+    if (/id=["']?mytable["']?|id=["']?ActionForm["']?|name=["']?menucode_current["']?|G_USER_CODE\s*=/i.test(body)) {
+      return false;
+    }
+    // 去掉 <script>/<style> 再检查可见文本，避免页面内 JS 提示模板（如 alert("登录超时")）误判！
+    var visible = body
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ');
+    if (/<input[^>]*type=["']?password["']?/i.test(visible)) return true;
+    if (/统一身份认证/.test(visible)) return true;
+    if (visible.length < 4000 && /重新登录|登录超时|会话已失效|请先登录/.test(visible)) return true;
     return false;
+  }
+
+  function diagTag(r, step) {
+    if (!r) return '[' + step + ':empty]';
+    var u = String(r.url || '').replace(/\?.*$/, '');
+    return '[' + step + ' HTTP ' + (r.status || 0) + ' ' + u + ' len=' + String(r.body || '').length + ']';
   }
 
   async function fetchTimetableLive(xnOverride, xqOverride) {
@@ -539,7 +556,7 @@
       throw new Error('连不上学校教务系统（' + ((menuRes && menuRes.error) || '请确认已连接校园网') + '）');
     }
     if (looksLoggedOut(menuRes)) {
-      var eAuth = new Error('教务登录态已过期，请重新点击「网页登录」');
+      var eAuth = new Error('教务登录态已过期，请重新点击「网页登录」 ' + diagTag(menuRes, 'menu'));
       eAuth.kind = 'auth';
       throw eAuth;
     }
@@ -549,7 +566,7 @@
     var xn = xnOverride || hidden.xn || meta.xn || String(new Date().getFullYear());
     var xq = (xqOverride !== undefined && xqOverride !== '') ? String(xqOverride) : (hidden.xq !== '' ? hidden.xq : (meta.xq || '0'));
 
-    // 如果菜单页不含内部 xh，尝试直连网格页不带参数或看 SetRootPath.jsp 中的 G_USER_CODE
+    // 如果菜单页不含内部 xh，尝试直连 SetRootPath.jsp 读取 G_USER_CODE
     if (!xh) {
       var rootRes = await httpReq('GET', cfg.jwBase + '/custom/js/SetRootPath.jsp', '', cfg.jwHome);
       if (rootRes && rootRes.body) {
@@ -558,7 +575,7 @@
       }
     }
     if (!xh) {
-      throw new Error('未能从教务系统读取内部学号参数（xh），请先在内置网页登录并打开一次「个人课表」');
+      throw new Error('未能从教务系统读取内部学号参数（xh） ' + diagTag(menuRes, 'menu'));
     }
 
     var rawParams = 'xn=' + xn + '&xq=' + xq + '&xh=' + xh;
@@ -568,7 +585,7 @@
       throw new Error('读取课表失败（' + ((gridRes && gridRes.error) || '网络异常') + '）');
     }
     if (looksLoggedOut(gridRes)) {
-      var eAuth2 = new Error('教务登录态已过期，请重新登录');
+      var eAuth2 = new Error('教务登录态已过期，请重新登录 ' + diagTag(gridRes, 'grid'));
       eAuth2.kind = 'auth';
       throw eAuth2;
     }
