@@ -220,8 +220,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.47';
-const APP_CODE = 48;
+const APP_VERSION = '0.1.48';
+const APP_CODE = 49;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -22478,7 +22478,7 @@ async function fetchManifest() {
   const u = nativeUpd();
   // APK 内优先走原生 HttpURLConnection 依次尝试代理列表（绕开 WebView CORS 限制）
   if (u && typeof u.checkStart === 'function' && typeof u.checkState === 'function') {
-    const start = u.checkStart(urls, 6000);
+    const start = u.checkStart(urls, 3500);
     if (start && start.ok && start.id) {
       const deadline = Date.now() + 26000;
       while (Date.now() < deadline) {
@@ -22579,10 +22579,15 @@ async function checkUpdate(manual) {
   // 放在这里而不是 boot()：这一处的语义就是「这台设备在检查更新」，
   // 和日活的口径对得上；开机那一枪会被下面的 memo 判据重复挡掉，意义一样。
   devPing();
-  // 30 秒内刚查过：自动检查直接用上次的结果，不再打一遍网络。
+  // 30 秒内刚查过：自动检查直接复用结果，但有新版本时仍要弹窗（「每次打开」无视跳过标记强制弹）
   if (!manual && updMemo &&
       (Math.floor(Date.now() / 1000) - updMemo.at) < UPD_MEMO_SEC) {
-    return { ok: true, newer: updNewer(updMemo.info), info: updMemo.info, via: updMemo.via || '' };
+    const newerMemo = updNewer(updMemo.info);
+    const alwaysForce = (CFG.updFreq === 'always');
+    if (newerMemo && (alwaysForce || CFG.updSkip !== updKey(updMemo.info))) {
+      showUpdateSheet(updMemo.info, alwaysForce);
+    }
+    return { ok: true, newer: newerMemo, info: updMemo.info, via: updMemo.via || '' };
   }
 
   const run = (async () => {
@@ -22612,13 +22617,13 @@ async function checkUpdate(manual) {
       if (manual) renderMe();
       return { ok: true, newer: false, info, via };
     }
-    // 自动检查时，用户点过「以后再说」的那个版本不再自己弹；
-    // 手动点「检查更新」还是弹 —— 那是他自己要看。
-    if (!manual && CFG.updSkip === updKey(info)) {
+    // 「每次打开」：只要有新版本就强制弹出（无视之前的「以后再说」）；
+    // 「每天/每周」：尊重「以后再说」，手动点「检查更新」仍强制弹出。
+    const alwaysForce = (CFG.updFreq === 'always');
+    if (!manual && !alwaysForce && CFG.updSkip === updKey(info)) {
       return { ok: true, newer: true, info, via, skipped: true };
     }
-    // 手动点的时候必须当场换掉面板（他就是来看这个的），自动的则排队。
-    showUpdateSheet(info, !!manual);
+    showUpdateSheet(info, !!(manual || alwaysForce));
     return { ok: true, newer: true, info, via };
   })();
 
@@ -28183,6 +28188,7 @@ function openUpdateSheet() {
   $('updSeg').querySelectorAll('.seg-btn').forEach((b) => {
     b.addEventListener('click', () => {
       CFG.updFreq = b.dataset.freq;
+      if (CFG.updFreq === 'always') CFG.updSkip = '';
       store.set(KEY.settings, CFG);
       $('updSeg').querySelectorAll('.seg-btn').forEach((x) => {
         x.classList.toggle('on', x.dataset.freq === CFG.updFreq);
@@ -28517,14 +28523,19 @@ function openAutoSheet() {
   }
 }
 
-/** 打开 App 时按设置自动查一次。默认「每次打开」。 */
-function autoCheckUpdate() {
+let updLastResumeTry = 0;
+function autoCheckUpdate(fromResume) {
   if (CFG.updOn === false) return;
   const gap = UPD_FREQ_SEC[CFG.updFreq];
   const sec = (gap === undefined) ? 0 : gap;
-  if (sec > 0 && CFG.updLast && (Math.floor(Date.now() / 1000) - CFG.updLast) < sec) return;
-  // 等首屏画完再查：别跟同步、跟首屏渲染抢带宽。
-  setTimeout(() => { checkUpdate(false); }, 1500);
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (sec > 0 && CFG.updLast && (nowSec - CFG.updLast) < sec) return;
+  if (fromResume) {
+    const nowMs = Date.now();
+    if (nowMs - updLastResumeTry < 2500) return;
+    updLastResumeTry = nowMs;
+  }
+  setTimeout(() => { checkUpdate(false); }, fromResume ? 400 : 1200);
 }
 
 /* 弹层关掉的瞬间，把排队的新版本提示补上。
@@ -29801,6 +29812,7 @@ async function boot() {
     remindPush();
     widgetPush();
     schExtrasRefresh();          // 作业 / 考试晚到的那两份（限流五分钟）
+    autoCheckUpdate(true);       // 从后台切回前台时也按设置检查更新（「每次打开」生效）
     // 回前台再快查一次随堂练习（0.52.3 v6）：练习只有几分钟，
     // 出去接个电话再回来，正是最需要知道「现在还有没有」的时候。
     // 一分钟节流在 cxLiveRun 里，切来切去不会变成连发请求。

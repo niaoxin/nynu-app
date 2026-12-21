@@ -1,20 +1,16 @@
 {
   "name": "南师通",
-  "version": "0.1.47",
-  "code": 48,
+  "version": "0.1.48",
+  "code": 49,
   "date": "2026-12-21",
   "size": 1301381,
-  "sha256": "bc9c94c512165543cd62e05a48a16a84b4bb2507b35d81e101fa0c13e7b87199",
-  "apk": "https://github.com/niaoxin/nynu-app/releases/download/v0.1.47/nanshitong-0.1.47.apk",
-  "apk_cn": "https://gh-proxy.com/https://github.com/niaoxin/nynu-app/releases/download/v0.1.47/nanshitong-0.1.47.apk",
-  "page": "https://github.com/niaoxin/nynu-app/releases/tag/v0.1.47",
+  "sha256": "b59596e78077cbbbdf3188827f4dcce2ff0327be50f59b43c261fcbf5bcf87dc",
+  "apk": "https://github.com/niaoxin/nynu-app/releases/download/v0.1.48/nanshitong-0.1.48.apk",
+  "apk_cn": "https://gh-proxy.com/https://github.com/niaoxin/nynu-app/releases/download/v0.1.48/nanshitong-0.1.48.apk",
+  "page": "https://github.com/niaoxin/nynu-app/releases/tag/v0.1.48",
   "notes": [
-    "取快递支持输单号后台查进度，自动收录物流并可左滑删除",
-    "合并「已签收 / 已取」，进度条精简为 4 步，身份码移到顶部",
-    "修复所有页面顶部状态栏颜色未跟随主题色的问题",
-    "修复学习页收件箱任务点「收起」后还会出现的问题",
-    "移除后台运行里残留的积分任务开关",
-    "优化切页流畅度，恢复底栏左右滑动与功能页缩放动画"
+    "修复「每次打开」自动检查更新不弹窗的问题：切回前台也会触发，且有新版本时无视跳过标记强制弹出",
+    "修复 30 秒缓存命中时漏弹窗的问题，缩短代理线路单次超时加快切换"
   ],
   "channel": "stable"
 }
