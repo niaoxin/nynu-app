@@ -81,20 +81,23 @@
     { id: 'hyt', n: '南师通', bg: '#edf6ff', card: '#ffffff', text: '#0e1522', sub: '#5a6b85',
       ac: '#2f6bee', ok: '#248a3d', dg: '#d70015', r: 1 },
 
-    { id: 'ink', n: '墨纸', bg: '#f4f1ea', card: '#fffdf8', text: '#1d1a16', sub: '#6b635a',
-      ac: '#8a5a2b', ok: '#3f7a3f', dg: '#b3382c', r: 0.75 },
+    { id: 'graphite', n: '极简石墨', bg: '#f4f5f7', card: '#ffffff', text: '#181a1f', sub: '#68707d',
+      ac: '#23272f', ok: '#2f7a4d', dg: '#c23b3b', r: 1 },
 
-    { id: 'mint', n: '薄荷', bg: '#eefaf5', card: '#ffffff', text: '#0d201b', sub: '#547069',
-      ac: '#129a7a', ok: '#1a9a52', dg: '#d0353f', r: 1.15 },
+    { id: 'pine', n: '松烟青', bg: '#f1f5f3', card: '#fdfefd', text: '#14201c', sub: '#586b64',
+      ac: '#2c6e5c', ok: '#287d52', dg: '#bf3e45', r: 1 },
 
-    { id: 'grape', n: '葡萄', bg: '#f5eefc', card: '#ffffff', text: '#1b1226', sub: '#6b5b7d',
-      ac: '#7c4dff', ok: '#2f9e58', dg: '#d13a5a', r: 1 },
+    { id: 'paper', n: '暖宣纸', bg: '#f6f3ee', card: '#fffdfa', text: '#241f1a', sub: '#70675c',
+      ac: '#7a5a42', ok: '#3f7644', dg: '#b44338', r: 1 },
 
-    { id: 'salt', n: '海盐', bg: '#eef2f6', card: '#ffffff', text: '#121820', sub: '#5d6a79',
-      ac: '#3d6b96', ok: '#2b7f5e', dg: '#c0392b', r: 0.65 },
+    { id: 'slate', n: '暮云蓝灰', bg: '#f0f3f7', card: '#ffffff', text: '#17202b', sub: '#5d6b7a',
+      ac: '#405f80', ok: '#2f7c60', dg: '#bc403a', r: 1 },
 
-    { id: 'sakura', n: '樱花', bg: '#fdf0f3', card: '#ffffff', text: '#22141a', sub: '#7a6068',
-      ac: '#d4487a', ok: '#3f8a5f', dg: '#c62f42', r: 1.35 }
+    { id: 'rose', n: '浅绯茶', bg: '#f7f2f2', card: '#fffefe', text: '#261b1e', sub: '#7a656a',
+      ac: '#a15866', ok: '#3d7d59', dg: '#bd3d49', r: 1 },
+
+    { id: 'iris', n: '鸢尾雾', bg: '#f3f2f8', card: '#ffffff', text: '#1e1c2b', sub: '#66637a',
+      ac: '#5b5698', ok: '#337f5a', dg: '#be3f58', r: 1 }
   ];
 
   /* ==================== 三、派生 ====================
@@ -112,11 +115,14 @@
     //    那些**只在 `data-theme=dark` 下才有深色版**的部件仍然是白的 ——
     //    卡片是黑的、底栏是白的，看着像没做完。
     //    明暗本来就已经是独立的一根轴（外观面板里那三档），色板只该管色相。
-    var bg  = dark ? mix(mix(p.bg, '#070d14', 0.88), p.ac, 0.05) : p.bg;
-    var card = dark ? mix(bg, '#ffffff', 0.07) : p.card;
+    // 深色下用真正的深墨底（和默认深色 #0b1322 同一个深度），只带 5% 的主题色相；
+    // 卡片比底色亮一档并靠顶部 1px 高光浮起来，避免浅色底混算后整体发灰。
+    var bg  = dark ? mix('#080b10', p.ac, 0.05) : p.bg;
+    var card = dark ? mix(bg, '#f2f6ff', 0.065) : p.card;
     var text = dark ? mix(p.text, '#ffffff', 0.90) : p.text;
-    var sub  = dark ? mix(p.sub, '#ffffff', 0.55) : p.sub;
-    var ac   = dark ? mix(p.ac, '#ffffff', 0.18) : p.ac;
+    var sub  = dark ? mix(p.sub, '#ffffff', 0.56) : p.sub;
+    // 深色下如果强调色本身过暗（如极简石墨 #23272f），提亮幅度加大以保证按钮与文字清晰可读
+    var ac   = dark ? mix(p.ac, '#ffffff', lum(p.ac) < 0.08 ? 0.78 : 0.24) : p.ac;
 
     // 阴影的色相跟着强调色走：蓝调界面配蓝影，暖调配暖影。
     // 纯黑阴影会让暖色界面发灰 —— 这是 `--shadow-card` 那段注释里的原话。
@@ -124,13 +130,15 @@
 
     return {
       '--bg': bg,
-      '--sky-1': mix(bg, ac, 0.16),
-      '--sky-2': mix(bg, '#ffffff', dark ? 0.06 : 0.55),
+      '--sky-1': mix(bg, ac, dark ? 0.14 : 0.12),
+      '--sky-2': mix(bg, '#ffffff', dark ? 0.05 : 0.55),
       '--bg-grad':
-        'radial-gradient(900px 580px at 46% 112%, ' +
-          rgba(mix(ac, '#6ed6c8', 0.5), dark ? 0.07 : 0.16) + ', transparent 66%),' +
-        'linear-gradient(180deg, ' + mix(bg, '#ffffff', dark ? 0.04 : 0.72) + ' 0%, ' +
-          bg + ' 54%, ' + mix(bg, '#ffffff', dark ? 0.02 : 0.35) + ' 100%)',
+        'radial-gradient(760px 460px at 84% 4%, ' +
+          rgba(ac, dark ? 0.12 : 0.09) + ', transparent 72%),' +
+        'radial-gradient(860px 560px at 36% 110%, ' +
+          rgba(ac, dark ? 0.07 : 0.06) + ', transparent 68%),' +
+        'linear-gradient(180deg, ' + mix(bg, '#ffffff', dark ? 0.03 : 0.65) + ' 0%, ' +
+          bg + ' 54%, ' + mix(bg, '#ffffff', dark ? 0.01 : 0.28) + ' 100%)',
 
       '--card': card,
       // .card 的底色读的是这一份（96% 不透明），不是 --card。
@@ -165,8 +173,12 @@
       })(),
       '--hdr-line': rgba(text, 0.07),
 
-      '--shadow-card': '0 2px 6px ' + rgba(tint, dark ? 0.10 : 0.05) + ',\n                 0 14px 34px -10px ' + rgba(tint, dark ? 0.55 : 0.18),
-      '--shadow-raise': '0 2px 6px ' + rgba(tint, dark ? 0.12 : 0.07) + ',\n                  0 22px 40px -20px ' + rgba(tint, dark ? 0.62 : 0.46)
+      '--shadow-card': dark
+        ? 'inset 0 1px 0 rgba(255,255,255,.055), 0 10px 24px -18px rgba(0,0,0,.9)'
+        : '0 2px 6px ' + rgba(tint, 0.05) + ',\n                 0 14px 34px -10px ' + rgba(tint, 0.18),
+      '--shadow-raise': dark
+        ? 'inset 0 1px 0 rgba(255,255,255,.07), 0 18px 34px -20px rgba(0,0,0,.95)'
+        : '0 2px 6px ' + rgba(tint, 0.07) + ',\n                  0 22px 40px -20px ' + rgba(tint, 0.46)
     };
   }
 

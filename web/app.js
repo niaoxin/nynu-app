@@ -217,8 +217,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.32';
-const APP_CODE = 33;
+const APP_VERSION = '0.1.33';
+const APP_CODE = 34;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -722,61 +722,35 @@ applyTheme();
  *    那几段一条都不匹配。
  */
 function uiStyleNow() {
-  const s = String(CFG.uiStyle || '');
-  return (s === 'immersive' || s === 'liquid') ? s : '';
+  // 南师通：无论白天还是夜间，固定使用极简风格（移除沉浸光感 / 液态玻璃切换）
+  return '';
 }
 
 function applyUI() {
-  const s = uiStyleNow();
   const h = document.documentElement;
-  if (s) h.dataset.ui = s; else delete h.dataset.ui;
-
-  const on = HARMONY || !!s;
-  if (on !== GLASS_ON) {
-    GLASS_ON = on;
-    if (on) h.setAttribute('data-mat', '1');
-    else h.removeAttribute('data-mat');
-  }
-
-  if (on) {
-    // 页头「浮不浮」和「铺不铺材质」是一件事情的两种表现，必须同时成立。
-    // 默认档（非鸿蒙）走 else，把上一套留下的痕迹全清干净 —— 不清的话
-    // 切回默认后页头还浮着、滚动区还留着一截让位的空白。
-    bindGlass();
-    hdrFitAll();
-  } else {
-    HDR_FIT.clear();
-    Array.prototype.forEach.call(document.querySelectorAll('.page'), (pg) => {
-      pg.classList.remove('scrolled');
-      Array.prototype.forEach.call(pg.children, (el) => {
-        if (el.classList && el.classList.contains('hdr-float')) el.classList.remove('hdr-float');
-        if (el.classList && el.classList.contains('scroll')) el.style.paddingTop = '';
-      });
+  delete h.dataset.ui;
+  GLASS_ON = false;
+  h.removeAttribute('data-mat');
+  HDR_FIT.clear();
+  Array.prototype.forEach.call(document.querySelectorAll('.page'), (pg) => {
+    pg.classList.remove('scrolled');
+    Array.prototype.forEach.call(pg.children, (el) => {
+      if (el.classList && el.classList.contains('hdr-float')) el.classList.remove('hdr-float');
+      if (el.classList && el.classList.contains('scroll')) el.style.paddingTop = '';
     });
-  }
-
-  // 「我的」那颗按钮只能放四个字，写「外观·夜间」就满了 —— 风格换了没换，
-  // 靠后面的面板看。这里只在 title 里补一句给读屏和长按提示。
-  // 🔴 base 取 aria-label（applyTheme 每次都会重写成「外观 · 夜间」这种），
-  //    不能直接往 title 后面接 —— 连着切三次风格，title 会接成三截。
+  });
   const tb = document.getElementById('meTheme');
   if (tb) {
-    const name = s === 'immersive' ? '沉浸光感' : (s === 'liquid' ? '液态玻璃' : '极简');
     const base = tb.getAttribute('aria-label') || '外观';
-    tb.title = base + ' · ' + name;
+    tb.title = base;
   }
 }
 
-/* 🔴 首屏前只做「写属性」这一半：`HDR_FIT` / `hdrFit` 定义在文件靠后的位置，
-   此刻还是 TDZ —— 在这里碰一下就抛 ReferenceError，整份 app.js 从这一行
-   停住（白屏）。完整的 applyUI 在 boot 末尾调。 */
 function applyUIEarly() {
-  const s = uiStyleNow();
-  if (!s) return;
   const h = document.documentElement;
-  h.dataset.ui = s;
-  h.setAttribute('data-mat', '1');
-  GLASS_ON = true;
+  delete h.dataset.ui;
+  h.removeAttribute('data-mat');
+  GLASS_ON = false;
 }
 
 applyUIEarly();
@@ -8264,94 +8238,16 @@ if (typeof statsWire === 'function') statsWire();
 // 它管着学习通和积分任务两件事，本来就该是「这台手机的设置」，不是某个页面的按钮。
 $('meAuto').addEventListener('click', () => openAutoSheet());
 
-/* 外观：明暗 + 界面风格（2026-11-30 改）。
- *
- * 原来点一下就在「跟随 → 夜间 → 白天」之间循环，不弹层，理由是「用户是在
- * 夜里嫌刺眼的当口来点这颗按钮，多一层弹层就是让他多读一次」。那条理由
- * 对**明暗**仍然成立，但三套界面风格塞不进一次点击的循环里（循环到哪套
- * 都得看一眼才知道，而且「默认 / 沉浸光感 / 液态玻璃」还要能回退）。
- * 所以改成：点一下开一个小面板，明暗仍是点一下立刻生效，多出来的一组
- * 风格在下面。面板底部那颗「完成」不在 —— 点任一项就已经生效了。
- */
+/* 外观入口：直接打开仅包含「更改颜色（左右滑屏预览 + 确认更改）」的外观页。
+ * 无论白天还是夜间均为极简风格，已移除风格选择弹窗。 */
 function openUiSheet() {
-  const THEMES = [['auto', '跟随系统'], ['light', '白天'], ['dark', '夜间']];
-  const STYLES = [
-    ['', '极简', '白卡、不用玻璃：0.58.0 那套最干净的样子'],
-    ['immersive', '沉浸光感', '整页淡蓝底，卡片、课表、列表都是乳玻璃'],
-    ['liquid', '液态玻璃', '几乎全透的厚玻璃，靠边光和镜面反射立起来'],
-  ];
-  const curT = (CFG.theme === 'dark' || CFG.theme === 'light') ? CFG.theme : 'auto';
-  const curS = uiStyleNow();
-
-  $('sheetBody').innerHTML =
-    '<h2 class="sh-title">外观</h2>' +
-    '<p class="sh-sub">明暗和界面风格都只影响这台手机。</p>' +
-    '<div class="seg" id="uiSegTheme">' +
-      THEMES.map((x) => '<button class="seg-btn' + (x[0] === curT ? ' on' : '') +
-        '" data-th="' + x[0] + '">' + x[1] + '</button>').join('') +
-    '</div>' +
-    '<h3 class="uish-h">界面风格</h3>' +
-    '<div class="uish">' +
-      STYLES.map((x) => '<button class="uiopt' + (x[0] === curS ? ' on' : '') +
-        '" data-ui="' + x[0] + '">' +
-          '<span class="uiopt-sw" aria-hidden="true">' +
-            '<i class="uis-bar"></i><i class="uis-card"></i><i class="uis-card"></i>' +
-            '<i class="uis-tab"></i>' +
-          '</span>' +
-          '<span class="uiopt-tx"><b>' + x[1] + '</b><em>' + x[2] + '</em></span>' +
-        '</button>').join('') +
-    '</div>' +
-    // 🔴 说清楚「铺到哪儿」：2026-11-30 三版起是**全站面**都跟着变
-    //    （卡片、课块、列表项、日期格、表格头），只有课块不给背景模糊 ——
-    //    一屏三十多块每块一层 backdrop-filter，中低端机滚动必掉帧。
-    //    这一条写进说明里，用户看到课块没那么「糊」才不会是「又没生效」。
-    '<p class="tip note">卡片、课块、列表、页头、底栏、弹层、课表整片底板、' +
-      '气泡菜单都跟着变；课块只用边光和一层薄膜，不做背景模糊 —— ' +
-      '一屏几十块同时糊，滚动会卡。</p>' +
-    // 通往「外观」页的那一格（2026-12-03）。放在面板**最后**：
-    // 上面三个是「一眼就能选完」的，这一颗是「要进去慢慢调」的，
-    // 顺序反过来的话，人一进来就被一颗「更多」挡住，选不了最简单的明暗。
-    // 文案 2026-12-03 第二批跟着改：现在不只是配色和版块了，
-    // 底栏、字号、课表显示都在里面，写原来的两句会让人以为进错了地方。
-    '<button type="button" class="uish-more" id="uiMore">' +
-      '<span class="uish-more-tx"><b>换肤与颜色</b>' +
-      '<em>预设色板、自定义颜色</em></span>' +
-      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>' +
-    '</button>';
-
-  $('sheetMask').hidden = false;
-
-  if ($('uiMore')) $('uiMore').addEventListener('click', () => {
-    closeSheet();
-    switchTab('custom');
-  });
-
-  $('sheetBody').querySelectorAll('.seg-btn').forEach((b) => {
-    b.addEventListener('click', () => {
-      CFG.theme = b.dataset.th;
-      store.set(KEY.settings, CFG);
-      applyTheme();
-      openUiSheet();          // 重画，选中态才跟着走
-    });
-  });
-  $('sheetBody').querySelectorAll('.uiopt').forEach((b) => {
-    b.addEventListener('click', () => {
-      const s = b.dataset.ui || '';
-      CFG.uiStyle = (s === 'immersive' || s === 'liquid') ? s : '';
-      store.set(KEY.settings, CFG);
-      applyUI();
-      // 切风格时页头高度不变，但页头「浮不浮」变了 —— 让当前这一页
-      // 重新量一次让位，否则第一屏会被页头压住（或者多出一条空白）。
-      hdrFitAll();
-      openUiSheet();
-    });
-  });
+  switchTab('custom');
 }
 
 (function () {
   const tb = $('meTheme');
   if (!tb) return;
-  tb.addEventListener('click', () => { openUiSheet(); });
+  tb.addEventListener('click', () => { switchTab('custom'); });
 })();
 
 /* 「说明」（2026-11-15）：打开功能说明书。
@@ -30513,37 +30409,185 @@ function cuPatch(k, v) {
   cuSetSkin(p, true);
 }
 
-/** 这一页的总入口：四块各画各的。
- *  🔴 分段切换用的是 `hidden` 属性，所以「画了但看不见」和「没画」在视觉上
- *     一样 —— 但**切换时仍然要重画当前那块**：用户在别的页面改了东西
- *     （比如换了个 tab），回来时这一块得是新的。代价只有几毫秒。
- */
-function cuPaint() {
-  cuPaintColor();
+let cuPreviewList = [];
+let cuPreviewIdx = 0;
+let cuScrollRaf = 0;
+
+function cuPreviewIsDark() {
+  const pref = (CFG.theme === 'dark' || CFG.theme === 'light') ? CFG.theme : 'auto';
+  return pref === 'dark' || (pref === 'auto' && sysDark());
 }
 
-function cuPaintColor() {
+function cuBuildPreviewList() {
   const cur = cuSkin();
+  const list = Custom.PRESETS.slice();
+  if (cur && !Custom.PRESETS.some((p) => cuSame(p, cur))) list.push(cur);
+  return list;
+}
 
-  /* ---- 色板 ---- */
-  const box = $('cuSkins');
-  if (box) {
-    const list = Custom.PRESETS.slice();
-    // 自己调的 / 扫进来的那套也要有一格，否则选完就「没有一个被选中」。
-    if (cur && !Custom.PRESETS.some((p) => cuSame(p, cur))) list.push(cur);
-    box.innerHTML = list.map((p) => {
-      const on = cuSame(p, cur) || (!cur && p.id === 'hyt');
-      return '<button type="button" class="cu-skin' + (on ? ' on' : '') +
-        '" data-skin="' + escAttr(p.id) + '">' +
-        '<span class="cu-sw">' +
-          '<i style="background:' + escAttr(p.bg) + '"></i>' +
-          '<i style="background:' + escAttr(p.card) + '"></i>' +
-          '<i style="background:' + escAttr(p.ac) + '"></i>' +
-        '</span><b>' + esc(p.n) + '</b></button>';
-    }).join('');
+function cuActiveIndex(list) {
+  const cur = cuSkin();
+  if (!cur) return 0;
+  const idx = list.findIndex((p) => cuSame(p, cur));
+  return idx >= 0 ? idx : 0;
+}
+
+function cuUpdateModeBtn() {
+  const btn = $('cuModeBtn');
+  if (!btn) return;
+  const pref = (CFG.theme === 'dark' || CFG.theme === 'light') ? CFG.theme : 'auto';
+  const word = pref === 'dark' ? '夜间' : (pref === 'light' ? '白天' : '跟随');
+  btn.textContent = word;
+  btn.setAttribute('aria-label', '当前明暗：' + word + '，点击切换');
+}
+
+function cuUpdateSelectionUI(idx) {
+  if (!cuPreviewList.length) return;
+  cuPreviewIdx = Math.max(0, Math.min(cuPreviewList.length - 1, idx));
+  const p = cuPreviewList[cuPreviewIdx];
+  const cur = cuSkin();
+  const isCurrent = cur ? cuSame(p, cur) : p.id === 'hyt';
+  const dark = cuPreviewIsDark();
+  const f = Custom.face(p, dark);
+
+  const dots = $('cuDots');
+  if (dots) {
+    dots.querySelectorAll('.cu-dot').forEach((d, i) => {
+      const on = i === cuPreviewIdx;
+      d.classList.toggle('on', on);
+      d.style.background = on ? f['--accent'] : '';
+      d.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
   }
 
-  /* ---- 颜色与圆角 ---- */
+  const meta = $('cuMeta');
+  if (meta) {
+    meta.innerHTML =
+      '<div class="cu-meta-name">' + esc(p.n) +
+        (isCurrent ? '<span class="cu-meta-tag">当前</span>' : '') +
+      '</div>' +
+      '<div class="cu-meta-sw">' +
+        '<i style="background:' + escAttr(f['--bg']) + '"></i>' +
+        '<i style="background:' + escAttr(f['--card']) + '"></i>' +
+        '<i style="background:' + escAttr(f['--accent']) + '"></i>' +
+      '</div>';
+  }
+
+  const track = $('cuTrack');
+  if (track) {
+    track.querySelectorAll('.cu-slide').forEach((s, i) => {
+      s.classList.toggle('on', i === cuPreviewIdx);
+    });
+  }
+
+  const btn = $('cuApplyBtn');
+  if (btn) {
+    btn.style.background = f['--accent'];
+    btn.style.color = f['--primary-ink'];
+    btn.textContent = isCurrent ? '确认更改（当前配色）' : ('确认更改为「' + p.n + '」');
+  }
+}
+
+function cuTrackOffset(idx) {
+  const car = $('cuCarousel');
+  const track = $('cuTrack');
+  if (!car || !track) return 0;
+  const slide = track.children[idx];
+  if (!slide) return 0;
+  return (car.clientWidth / 2) - (slide.offsetLeft + slide.offsetWidth / 2);
+}
+
+function cuScrollToSlide(idx, smooth) {
+  const track = $('cuTrack');
+  if (!track) return;
+  const x = cuTrackOffset(idx);
+  track.style.transition = smooth ? 'transform .28s cubic-bezier(.22, .85, .32, 1)' : 'none';
+  track.style.transform = 'translate3d(' + x.toFixed(1) + 'px, 0, 0)';
+}
+
+function cuPaint(keepIdx) {
+  cuPaintColor(keepIdx);
+}
+
+function cuPaintColor(keepIdx) {
+  const cur = cuSkin();
+  cuPreviewList = cuBuildPreviewList();
+  const targetIdx = (typeof keepIdx === 'number' && keepIdx >= 0 && keepIdx < cuPreviewList.length)
+    ? keepIdx
+    : cuActiveIndex(cuPreviewList);
+  const dark = cuPreviewIsDark();
+  cuUpdateModeBtn();
+
+  /* ---- 左右滑屏预览（单次滑动固定只切换一张） ---- */
+  const car = $('cuCarousel');
+  if (car) {
+    car.innerHTML = '<div class="cu-track" id="cuTrack">' + cuPreviewList.map((p, i) => {
+      const f = Custom.face(p, dark);
+      return (
+        '<div class="cu-slide' + (i === targetIdx ? ' on' : '') + '" data-idx="' + i + '">' +
+          '<div class="cu-phone" style="background:' + escAttr(f['--bg-grad']) + ';' +
+            'background-color:' + escAttr(f['--bg']) + ';' +
+            'color:' + escAttr(f['--text']) + ';' +
+            'border-color:' + escAttr(f['--line']) + '">' +
+            '<div class="cu-ph-top">' +
+              '<b style="color:' + escAttr(f['--text']) + '">南师通 · 课表</b>' +
+              '<span style="background:' + escAttr(f['--accent-soft']) + ';' +
+                'color:' + escAttr(f['--accent']) + '">第 14 周</span>' +
+            '</div>' +
+            '<div class="cu-ph-card" style="background:' + escAttr(f['--card']) + ';' +
+              'border-color:' + escAttr(f['--card-line']) + ';' +
+              'box-shadow:' + escAttr(f['--shadow-card'].replace(/\s+/g, ' ')) + '">' +
+              '<div class="cu-ph-row">' +
+                '<div>' +
+                  '<b style="color:' + escAttr(f['--text']) + '">数据结构与算法</b>' +
+                  '<em style="color:' + escAttr(f['--sub']) + '">东区综合楼 302 · 张老师</em>' +
+                '</div>' +
+                '<span class="cu-ph-tm" style="background:' + escAttr(f['--accent-soft']) + ';' +
+                  'color:' + escAttr(f['--accent']) + '">08:00</span>' +
+              '</div>' +
+              '<div class="cu-ph-rule" style="background:' + escAttr(f['--rule']) + '"></div>' +
+              '<div class="cu-ph-row">' +
+                '<div>' +
+                  '<b style="color:' + escAttr(f['--text']) + '">大学英语（四）</b>' +
+                  '<em style="color:' + escAttr(f['--sub']) + '">西区教学楼 205 · 李老师</em>' +
+                '</div>' +
+                '<span class="cu-ph-tm2" style="color:' + escAttr(f['--sub']) + '">14:20</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="cu-ph-card cu-ph-act" style="background:' + escAttr(f['--card']) + ';' +
+              'border-color:' + escAttr(f['--card-line']) + ';' +
+              'box-shadow:' + escAttr(f['--shadow-card'].replace(/\s+/g, ' ')) + '">' +
+              '<div>' +
+                '<b style="color:' + escAttr(f['--text']) + '">饮水余额 ¥24.50</b>' +
+                '<em style="color:' + escAttr(f['--sub']) + '">今日花费 ¥0.45</em>' +
+              '</div>' +
+              '<span class="cu-ph-btn" style="background:' + escAttr(f['--accent']) + ';' +
+                'color:' + escAttr(f['--primary-ink']) + '">同步</span>' +
+            '</div>' +
+            '<div class="cu-ph-tabs" style="background:' + escAttr(f['--card']) + ';' +
+              'border-color:' + escAttr(f['--card-line']) + ';' +
+              'color:' + escAttr(f['--sub']) + '">' +
+              '<span style="color:' + escAttr(f['--accent']) + ';font-weight:600">课表</span>' +
+              '<span>学习</span><span>功能</span><span>我的</span>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }).join('') + '</div>';
+  }
+
+  const dots = $('cuDots');
+  if (dots) {
+    dots.innerHTML = cuPreviewList.map((p, i) =>
+      '<button type="button" class="cu-dot" role="tab" data-idx="' + i + '"' +
+      ' aria-label="预览 ' + escAttr(p.n) + '"></button>').join('');
+  }
+
+  cuUpdateSelectionUI(targetIdx);
+  // 等待布局完成后精准居中到当前选中的配色卡片
+  requestAnimationFrame(() => cuScrollToSlide(targetIdx, false));
+
+  /* ---- 折叠的自定义微调色盘 ---- */
   const ed = $('cuEdit');
   if (ed) {
     const base = cur || Custom.PRESETS[0];
@@ -31246,12 +31290,110 @@ if ($('cuWeek')) $('cuWeek').addEventListener('click', (e) => {
 
 if ($('cuListCampus')) $('cuListCampus').addEventListener('click', (e) => cuListClick('campus', e));
 if ($('cuListSchool')) $('cuListSchool').addEventListener('click', (e) => cuListClick('school', e));
-if ($('cuSkins')) $('cuSkins').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-skin]');
+if ($('cuCarousel')) {
+  let cuDrag = null;
+  let cuJustDragged = false;
+  const car = $('cuCarousel');
+  car.addEventListener('touchstart', (e) => {
+    if (!e.touches || e.touches.length !== 1) return;
+    const track = $('cuTrack');
+    if (!track || !cuPreviewList.length) return;
+    const t = e.touches[0];
+    cuDrag = {
+      x: t.clientX,
+      y: t.clientY,
+      t: Date.now(),
+      base: cuTrackOffset(cuPreviewIdx),
+      axis: '',
+      dx: 0,
+    };
+    cuJustDragged = false;
+    track.style.transition = 'none';
+  }, { passive: true });
+  car.addEventListener('touchmove', (e) => {
+    if (!cuDrag || !e.touches || e.touches.length !== 1) return;
+    const track = $('cuTrack');
+    if (!track) return;
+    const t = e.touches[0];
+    const dx = t.clientX - cuDrag.x;
+    const dy = t.clientY - cuDrag.y;
+    if (!cuDrag.axis) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      cuDrag.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+    }
+    if (cuDrag.axis !== 'x') return;
+    if (e.cancelable) e.preventDefault();
+    cuDrag.dx = dx;
+    // 首尾增加轻微阻尼感
+    const atEdge = (cuPreviewIdx === 0 && dx > 0) ||
+      (cuPreviewIdx === cuPreviewList.length - 1 && dx < 0);
+    const move = atEdge ? dx * 0.28 : dx;
+    track.style.transform = 'translate3d(' + (cuDrag.base + move).toFixed(1) + 'px, 0, 0)';
+  }, { passive: false });
+  const endDrag = () => {
+    if (!cuDrag) return;
+    const d = cuDrag;
+    cuDrag = null;
+    if (d.axis !== 'x') return;
+    const dt = Math.max(1, Date.now() - d.t);
+    const vx = d.dx / dt;
+    cuJustDragged = Math.abs(d.dx) > 8;
+    let next = cuPreviewIdx;
+    // 严格每次只切换一张卡片
+    if ((d.dx < -36 || (d.dx < -16 && vx < -0.28)) && cuPreviewIdx < cuPreviewList.length - 1) {
+      next = cuPreviewIdx + 1;
+    } else if ((d.dx > 36 || (d.dx > 16 && vx > 0.28)) && cuPreviewIdx > 0) {
+      next = cuPreviewIdx - 1;
+    }
+    cuUpdateSelectionUI(next);
+    cuScrollToSlide(next, true);
+  };
+  car.addEventListener('touchend', endDrag, { passive: true });
+  car.addEventListener('touchcancel', endDrag, { passive: true });
+  car.addEventListener('click', (e) => {
+    if (cuJustDragged) { cuJustDragged = false; return; }
+    const slide = e.target.closest('.cu-slide');
+    if (!slide) return;
+    const idx = Number(slide.dataset.idx);
+    if (!isNaN(idx) && idx !== cuPreviewIdx) {
+      cuUpdateSelectionUI(idx);
+      cuScrollToSlide(idx, true);
+    }
+  });
+}
+if ($('cuDots')) $('cuDots').addEventListener('click', (e) => {
+  const b = e.target.closest('.cu-dot');
   if (!b) return;
-  const p = Custom.byId(b.dataset.skin);
-  // 「南师通」那格 = 恢复默认（存空串，不是存一份和默认一样的副本）。
-  cuSetSkin(p && p.id === 'hyt' ? null : p, true);
+  const idx = Number(b.dataset.idx);
+  if (!isNaN(idx)) {
+    cuUpdateSelectionUI(idx);
+    cuScrollToSlide(idx, true);
+  }
+});
+if ($('cuApplyBtn')) $('cuApplyBtn').addEventListener('click', () => {
+  const p = cuPreviewList[cuPreviewIdx];
+  if (!p) return;
+  const target = p.id === 'hyt' ? null : p;
+  CFG.skin = target || '';
+  Custom.apply(target);
+  cuSave();
+  toast('已应用「' + p.n + '」配色');
+  switchTab('me');
+});
+if ($('cuModeBtn')) $('cuModeBtn').addEventListener('click', () => {
+  const pref = (CFG.theme === 'dark' || CFG.theme === 'light') ? CFG.theme : 'auto';
+  CFG.theme = pref === 'auto' ? 'light' : (pref === 'light' ? 'dark' : 'auto');
+  store.set(KEY.settings, CFG);
+  applyTheme();
+  cuPaint(cuPreviewIdx);
+});
+if ($('cuAdvToggle')) $('cuAdvToggle').addEventListener('click', () => {
+  const ed = $('cuEdit');
+  if (!ed) return;
+  const open = !ed.hidden;
+  ed.hidden = open;
+  $('cuAdvToggle').setAttribute('aria-expanded', open ? 'false' : 'true');
+  $('cuAdvToggle').textContent = open ? '自定义微调颜色' : '收起微调颜色';
 });
 /* 🔴 用 change 不用 input：`<input type=color>` 在安卓上是弹系统取色盘，
    input 事件会在「盘还开着」的时候就发——那时重画整页等于把输入框换掉，

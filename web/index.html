@@ -1786,20 +1786,24 @@
           360 屏上再加一颗就顶出留白区（`.meacts` 那段注释里量过）。
           而「外观」本来就是这个东西的上位概念，点进去多一栏最顺。 -->
   <section class="page" id="page-custom" hidden>
-    <header class="pagehead">
+    <header class="pagehead cu-head">
       <button class="ghost-btn back" id="cuBack" aria-label="返回我的">
         <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
       </button>
-      <h1>颜色</h1>
+      <h1>外观</h1>
+      <button type="button" class="cu-modebtn" id="cuModeBtn" aria-label="切换白天夜间">跟随</button>
     </header>
 
-    <div class="scroll" id="cuScroll">
-      <p class="schlead">改完立刻生效，只影响这台手机。</p>
-      <div class="cu-pane" data-pane="color">
-        <h2 class="cu-h">配色</h2>
-        <div class="cu-skins" id="cuSkins"></div>
-        <div class="card cu-pad" id="cuEdit"></div>
+    <div class="scroll cu-scroll" id="cuScroll">
+      <p class="cu-hint">左右滑动预览配色，点击下方确认更改</p>
+      <div class="cu-carousel" id="cuCarousel" aria-label="配色预览轮播"></div>
+      <div class="cu-dots" id="cuDots" role="tablist" aria-label="配色指示点"></div>
+      <div class="cu-meta" id="cuMeta"></div>
+      <div class="cu-foot">
+        <button type="button" class="btn primary block cu-apply" id="cuApplyBtn">确认更改</button>
+        <button type="button" class="cu-adv-toggle" id="cuAdvToggle" aria-expanded="false">自定义微调颜色</button>
       </div>
+      <div class="card cu-pad cu-edit-wrap" id="cuEdit" hidden></div>
     </div>
   </section>
 
