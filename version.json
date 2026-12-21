@@ -1,16 +1,16 @@
 {
   "name": "南师通",
-  "version": "0.1.51",
-  "code": 52,
+  "version": "0.1.59",
+  "code": 60,
   "date": "2026-12-21",
-  "size": 1309573,
-  "sha256": "691b4697258ce6c5fe13b67518b99b983d8542235e007ebd06883d96f9d484a7",
-  "apk": "https://github.com/niaoxin/nynu-app/releases/download/v0.1.51/nanshitong-0.1.51.apk",
-  "apk_cn": "https://gh-proxy.com/https://github.com/niaoxin/nynu-app/releases/download/v0.1.51/nanshitong-0.1.51.apk",
-  "page": "https://github.com/niaoxin/nynu-app/releases/tag/v0.1.51",
+  "size": 1317765,
+  "sha256": "59efff30ae024af4b4c3607d603e39101bb4937ea8101dbaf02764d39822c84a",
+  "apk": "https://github.com/niaoxin/nynu-app/releases/download/v0.1.59/nanshitong-0.1.59.apk",
+  "apk_cn": "https://gh-proxy.com/https://github.com/niaoxin/nynu-app/releases/download/v0.1.59/nanshitong-0.1.59.apk",
+  "page": "https://github.com/niaoxin/nynu-app/releases/tag/v0.1.59",
   "notes": [
-    "快递查单新增百度快递 + 爱查快递 + 快递100 三通道自动切换，绕开快递100每日免费次数限制",
-    "查物流栏支持选填手机后 4 位（顺丰/中通等隐私单可用），网页查看默认切换百度手机端"
+    "取快递页改为独立卡片间距排版，减少杂乱感，同时只展开一个快递详情",
+    "取快递页支持整体上下滑动，筛选条自动吸顶，后台百度抓取更稳定"
   ],
   "channel": "stable"
 }

@@ -220,8 +220,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.51';
-const APP_CODE = 52;
+const APP_VERSION = '0.1.59';
+const APP_CODE = 60;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -17981,7 +17981,7 @@ const PC_STAGE_META = {
 };
 const PC_STEP_LABELS = ['揽收', '运输', '派件', '签收'];
 let pcTab = 'all';
-const pcOpenIds = new Set();
+let pcOpenId = '';
 let pcSwipedId = '';
 
 function pcStageOf(x) {
@@ -18155,7 +18155,7 @@ function pcLoad() {
     return;
   }
 
-  let html = '<div class="card pclist">' + shown.map((x) => pcRow(x)).join('') + '</div>';
+  let html = '<div class="pclist">' + shown.map((x) => pcRow(x)).join('') + '</div>';
   if (pcTab === 'done' && counts.done > 0) {
     html += '<div class="pc-clear-bar"><button class="pc-clear-btn" id="pcClearDone">清空已签收</button></div>';
   }
@@ -18170,11 +18170,19 @@ function pcLoad() {
         pcCloseAllSwipes(box);
         return;
       }
-      if (pcOpenIds.has(id)) pcOpenIds.delete(id);
-      else pcOpenIds.add(id);
-      const wrap = el.closest('.pci');
-      const det = wrap && wrap.querySelector('.pci-detail');
-      if (det) det.hidden = !pcOpenIds.has(id);
+      const willOpen = (pcOpenId !== id);
+      pcOpenId = willOpen ? id : '';
+      // 手风琴互斥展开：同时只显示一个快递的详情，点开另一个自动收起上一个
+      box.querySelectorAll('.pci').forEach((card) => {
+        const inn = card.querySelector('.pci-inner');
+        const cid = inn ? inn.dataset.id : '';
+        const isOpen = (cid === pcOpenId);
+        card.classList.toggle('is-open', isOpen);
+        const det = card.querySelector('.pci-detail');
+        if (det) det.hidden = !isOpen;
+        const brief = card.querySelector('.pci-raw-brief');
+        if (brief) brief.hidden = isOpen;
+      });
     });
   });
 
@@ -18237,7 +18245,7 @@ function pcLoad() {
 function pcRemoveItem(id, rowEl) {
   if (!id) return;
   try { Android.parcelDel(id); } catch (e) {}
-  pcOpenIds.delete(id);
+  if (pcOpenId === id) pcOpenId = '';
   if (pcSwipedId === id) pcSwipedId = '';
   if (rowEl) {
     const inner = rowEl.querySelector('.pci-inner');
@@ -18359,8 +18367,8 @@ function pcRow(x) {
   const raw = x.raw || '';
   const syncing = !!x.syncing;
   const syncMsg = x.syncMsg || '';
-  const syncCls = syncing ? 'busy' : (/(限流|验证|异常|失败|暂无|未查到|后4位|尾号|过期)/.test(syncMsg) ? 'warn' : '');
-  const open = pcOpenIds.has(x.id);
+  const syncCls = syncing ? 'busy' : (/(限流|验证|异常|失败|暂无|未查到|后4位|尾号|过期|超时|无网络|token)/.test(syncMsg) ? 'warn' : '');
+  const open = (pcOpenId === x.id);
   const swiped = (pcSwipedId === x.id);
 
   let titleHtml = '';
@@ -18382,7 +18390,8 @@ function pcRow(x) {
     titleHtml = '<span class="pci-code pci-nocode">' + pcEsc(brand) + (site ? ' · ' + pcEsc(site) : '') + '</span>';
   }
 
-  const subParts = [brand];
+  const subParts = [];
+  if (!trackNo) subParts.push(brand);
   if (tailNo && !trackNo && !codes.length) subParts.push('尾号' + tailNo);
   if (site) subParts.push(site);
   if (x.ts) subParts.push(pcWhen(x.ts));
@@ -18392,7 +18401,7 @@ function pcRow(x) {
     ? x.timeline
     : (raw ? [{ stage: st, text: raw, ts: x.ts || 0 }] : []);
 
-  return '<div class="pci' + (isDone ? ' is-done' : '') + '">' +
+  return '<div class="pci card' + (isDone ? ' is-done' : '') + (open ? ' is-open' : '') + '">' +
     '<div class="pci-del-bg">' +
       '<button type="button" class="pci-del-btn" data-id="' + pcEsc(x.id) + '">删除</button>' +
     '</div>' +
@@ -18409,7 +18418,7 @@ function pcRow(x) {
         '</div>' +
         pcStepsHtml(st) +
         '<div class="pci-sub">' + (sub || '&nbsp;') + '</div>' +
-        (raw && !open ? '<div class="pci-raw-brief">' + pcEsc(raw) + '</div>' : '') +
+        (raw ? '<div class="pci-raw-brief"' + (open ? ' hidden' : '') + '>' + pcEsc(raw) + '</div>' : '') +
         ((syncing || (syncMsg && syncCls === 'warn'))
           ? '<div class="pci-sync ' + syncCls + '">' + pcEsc(syncing ? '正在后台查询…' : syncMsg) + '</div>'
           : '') +

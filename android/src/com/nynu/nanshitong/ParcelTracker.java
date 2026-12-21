@@ -47,16 +47,20 @@ final class ParcelTracker {
     private static final String BAIDU_SEARCH_URL =
             "https://www.baidu.com/baidu?isource=infinity&iname=baidu&itype=web"
                     + "&tn=02003390_42_hao_pg&ie=utf-8&wd=%E5%BF%AB%E9%80%92";
-    private static final Pattern BAIDU_TOKEN_RE = Pattern.compile("tokenV2=([A-Za-z0-9%+/_=-]+)");
+    private static final String BAIDU_MOBILE_URL =
+            "https://m.baidu.com/s?word=%E5%BF%AB%E9%80%92";
+    private static final Pattern BAIDU_TOKEN_RE = Pattern.compile("tokenV2=([A-Za-z0-9%+/_=-]{20,})");
     private static final Pattern JSONP_RE = Pattern.compile("_jqjsp\\((\\{.*\\})\\)\\s*;?\\s*$", Pattern.DOTALL);
     private static final String RAND_ALPHA = "abcdefghijklmnopqrstuvwxyz0123456789";
 
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
     private static final Set<String> IN_FLIGHT = ConcurrentHashMap.newKeySet();
 
-    private static final int TIMEOUT_MS = 10000;
+    private static final int TIMEOUT_MS = 12000;
     private static volatile String sBdCookie = "";
     private static volatile String sBdToken = "";
+    private static volatile String sBdUa = DESKTOP_UA;
+    private static volatile String sBdLastErr = "";
     private static volatile long sBdAt = 0L;
     private static final long BD_TTL_MS = 15L * 60L * 1000L;
 
@@ -111,9 +115,32 @@ final class ParcelTracker {
         if (!IN_FLIGHT.add(id)) return;
         final String phone = cleanPhoneTail(rawPhone);
         final Context app = ctx.getApplicationContext();
+        final String brandHint = resolveBrandHint(cleanNo, carrierHint);
 
-        ParcelStore.setSyncStatus(app, id, true, "正在后台查询…");
+        ParcelStore.setSyncStatus(app, id, true, "正在后台打开百度查询…");
         MainActivity.notifyParcelUpdated();
+
+        // 优先走真实隐藏 WebView（和「网页查看」完全相同的浏览器环境，不会被反爬拦截）
+        boolean queued = ParcelWebFetcher.enqueue(app, id, cleanNo, brandHint, carrierHint, phone,
+                new ParcelWebFetcher.Callback() {
+                    @Override
+                    public void onDone(TraceResult r) {
+                        try {
+                            if (r != null && r.ok && r.nodes != null && !r.nodes.isEmpty()) {
+                                ParcelStore.applyRemoteTrace(app, id, r);
+                            } else {
+                                String msg = (r != null && !r.err.isEmpty()) ? r.err : "未查到物流轨迹";
+                                ParcelStore.setSyncStatus(app, id, false, msg);
+                            }
+                        } catch (Throwable t) {
+                            ParcelStore.setSyncStatus(app, id, false, "查询失败：异常");
+                        } finally {
+                            IN_FLIGHT.remove(id);
+                            MainActivity.notifyParcelUpdated();
+                        }
+                    }
+                });
+        if (queued) return;
 
         EXEC.execute(new Runnable() {
             @Override
@@ -147,11 +174,34 @@ final class ParcelTracker {
             final String id = o.optString("id", "");
             final String trackNo = o.optString("trackNo", "");
             final String com = o.optString("carrierCode", "auto");
+            final String brand = o.optString("brand", "");
             final String phone = cleanPhoneTail(o.optString("phone", ""));
             if (id.isEmpty() || trackNo.isEmpty()) continue;
             if (!IN_FLIGHT.add(id)) continue;
             queued++;
             ParcelStore.setSyncStatus(app, id, true, "正在后台查询…");
+            String bHint = (!brand.isEmpty() && !"快递".equals(brand)) ? brand : resolveBrandHint(trackNo, com);
+            boolean webQueued = ParcelWebFetcher.enqueue(app, id, trackNo, bHint, com, phone,
+                    new ParcelWebFetcher.Callback() {
+                        @Override
+                        public void onDone(TraceResult r) {
+                            try {
+                                if (r != null && r.ok && r.nodes != null && !r.nodes.isEmpty()) {
+                                    ParcelStore.applyRemoteTrace(app, id, r);
+                                } else {
+                                    String msg = (r != null && !r.err.isEmpty()) ? r.err : "未查到物流轨迹";
+                                    ParcelStore.setSyncStatus(app, id, false, msg);
+                                }
+                            } catch (Throwable t) {
+                                ParcelStore.setSyncStatus(app, id, false, "查询失败：异常");
+                            } finally {
+                                IN_FLIGHT.remove(id);
+                                MainActivity.notifyParcelUpdated();
+                            }
+                        }
+                    });
+            if (webQueued) continue;
+
             final int idx = queued;
             EXEC.execute(new Runnable() {
                 @Override
@@ -178,6 +228,13 @@ final class ParcelTracker {
         }
         if (queued > 0) MainActivity.notifyParcelUpdated();
         return queued;
+    }
+
+    private static String resolveBrandHint(String cleanNo, String carrierHint) {
+        String name = carrierName(carrierHint == null ? "" : carrierHint.trim().toLowerCase(Locale.ROOT));
+        if (!name.isEmpty()) return name;
+        ParcelParse.Carrier c = ParcelParse.detectCarrier(cleanNo);
+        return (c != null && !"快递".equals(c.name)) ? c.name : "";
     }
 
     static String cleanPhoneTail(String raw) {
@@ -240,14 +297,25 @@ final class ParcelTracker {
             errKd = "快递100连接失败";
         }
 
-        // 优先展示最具体可操作的提示（比如需要手机后4位）
+        // 优先展示最具体可操作的提示（需要手机后4位 > 未查到真实轨迹 > 具体异常原因）
         if (errIckd.contains("后4位") || errBd.contains("后4位") || errKd.contains("后4位")) {
             return new TraceResult(false, com, "", "", null,
                     "需要手机后4位，请在查物流栏填尾号后重查", "");
         }
-        String msg = !errBd.isEmpty() ? errBd : (!errIckd.isEmpty() ? errIckd : (!errKd.isEmpty() ? errKd : "暂无真实轨迹"));
-        if (msg.contains("验证") || msg.contains("异常") || msg.contains("频繁") || msg.contains("拒绝")) {
-            msg = "接口暂时需验证/限流，可点「网页查看」";
+        String msg;
+        if (errBd.contains("暂未查到") || errKd.contains("查无真实轨迹")) {
+            msg = "暂未查到真实轨迹，可点「网页查看」";
+        } else if (!errBd.isEmpty()) {
+            msg = errBd + "，可点「网页查看」";
+        } else if (!errIckd.isEmpty()) {
+            msg = errIckd;
+        } else if (!errKd.isEmpty()) {
+            msg = errKd;
+        } else {
+            msg = "暂无真实轨迹，可点「网页查看」";
+        }
+        if (msg.contains("验证") && !msg.contains("网页查看")) {
+            msg = msg + "，可点「网页查看」";
         }
         return new TraceResult(false, com, "", "", null, msg, "");
     }
@@ -259,41 +327,112 @@ final class ParcelTracker {
         if (!forceRefresh && !sBdToken.isEmpty() && !sBdCookie.isEmpty() && (now - sBdAt) < BD_TTL_MS) {
             return true;
         }
-        HttpURLConnection conn = null;
-        try {
-            URL u = new URL(BAIDU_SEARCH_URL);
-            conn = (HttpURLConnection) u.openConnection();
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(8000);
-            conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", DESKTOP_UA);
-            conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
-            conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
-            int code = conn.getResponseCode();
-            List<String> setCookies = conn.getHeaderFields().get("Set-Cookie");
-            if (setCookies == null) setCookies = conn.getHeaderFields().get("set-cookie");
-            String cookie = joinSetCookies(setCookies);
-            InputStream is = (code >= 200 && code < 400) ? conn.getInputStream() : null;
-            if (is == null) return false;
-            String html = readStream(is, 768 * 1024);
-            Matcher m = BAIDU_TOKEN_RE.matcher(html);
-            if (m.find()) {
-                sBdToken = m.group(1);
-                if (!cookie.isEmpty()) sBdCookie = cookie;
-                sBdAt = now;
-                return true;
-            }
-        } catch (Throwable ignored) {
-        } finally {
-            if (conn != null) conn.disconnect();
+        // 先尝试 PC 搜索页（约 1.3 MB，tokenV2 在 910 KB 附近），失败再试手机端（tokenV2 在 2.1 MB 附近）
+        if (fetchBaiduSessionOnce(BAIDU_SEARCH_URL, DESKTOP_UA, "PC")) {
+            return true;
+        }
+        String err1 = sBdLastErr;
+        if (fetchBaiduSessionOnce(BAIDU_MOBILE_URL, MOBILE_UA, "H5")) {
+            return true;
+        }
+        if (!err1.isEmpty() && (sBdLastErr.isEmpty() || !sBdLastErr.contains("验证"))) {
+            sBdLastErr = err1;
         }
         return false;
     }
 
+    private static boolean fetchBaiduSessionOnce(String targetUrl, String ua, String tag) {
+        HttpURLConnection conn = null;
+        try {
+            URL u = new URL(targetUrl);
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(TIMEOUT_MS);
+            conn.setReadTimeout(TIMEOUT_MS);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", ua);
+            conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
+            conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
+            int code = conn.getResponseCode();
+            String finalUrl = conn.getURL() != null ? conn.getURL().toString() : "";
+            if (finalUrl.contains("wappass.baidu.com") || finalUrl.contains("verify")) {
+                sBdLastErr = "百度" + tag + "触发安全验证";
+                return false;
+            }
+            if (code < 200 || code >= 400) {
+                sBdLastErr = "百度" + tag + "响应异常(HTTP " + code + ")";
+                return false;
+            }
+            List<String> setCookies = conn.getHeaderFields().get("Set-Cookie");
+            if (setCookies == null) setCookies = conn.getHeaderFields().get("set-cookie");
+            String cookie = joinSetCookies(setCookies);
+            InputStream is = conn.getInputStream();
+            if (is == null) {
+                sBdLastErr = "百度" + tag + "响应为空";
+                return false;
+            }
+            String token = scanTokenStreaming(is, 4 * 1024 * 1024);
+            if (token != null && !token.isEmpty()) {
+                sBdToken = token;
+                sBdUa = ua;
+                if (!cookie.isEmpty()) sBdCookie = cookie;
+                sBdAt = System.currentTimeMillis();
+                sBdLastErr = "";
+                return true;
+            }
+            sBdLastErr = "百度" + tag + "未提取到token(可能被限流/改版)";
+            return false;
+        } catch (Throwable t) {
+            String ename = t.getClass().getSimpleName();
+            if (ename.contains("Timeout")) sBdLastErr = "百度" + tag + "请求超时";
+            else if (ename.contains("UnknownHost")) sBdLastErr = "无网络连接";
+            else if (ename.contains("SSL")) sBdLastErr = "百度" + tag + "TLS连接失败";
+            else sBdLastErr = "百度" + tag + "失败(" + ename + ")";
+            return false;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** 流式查找 tokenV2：找到立刻停止读取，避免下载完整 1.3~2.5 MB 网页并降低内存与超时风险。 */
+    private static String scanTokenStreaming(InputStream is, int maxBytes) throws Exception {
+        byte[] buf = new byte[8192];
+        String tail = "";
+        int total = 0;
+        try {
+            int n;
+            while ((n = is.read(buf)) >= 0) {
+                total += n;
+                String chunk = new String(buf, 0, n, "UTF-8");
+                String window = tail + chunk;
+                Matcher m = BAIDU_TOKEN_RE.matcher(window);
+                if (m.find()) {
+                    String tk = m.group(1);
+                    // 防止 token 恰好跨在缓冲区边界被截断：若贴近末尾再多读一块确认
+                    if (m.end() < window.length() - 2) {
+                        return tk;
+                    }
+                    int n2 = is.read(buf);
+                    if (n2 > 0) {
+                        String w2 = window + new String(buf, 0, n2, "UTF-8");
+                        Matcher m2 = BAIDU_TOKEN_RE.matcher(w2);
+                        if (m2.find()) return m2.group(1);
+                    }
+                    return tk;
+                }
+                int keep = Math.min(256, window.length());
+                tail = window.substring(window.length() - keep);
+                if (total >= maxBytes) break;
+            }
+            return "";
+        } finally {
+            is.close();
+        }
+    }
+
     private static String baiduAutoCom(String cleanNo) {
         String url = "https://alayn.baidu.com/express/appdetail/get_com?num=" + urlEnc(cleanNo);
-        String body = httpGetWithUa(url, "https://www.baidu.com/", sBdCookie, DESKTOP_UA, false);
+        String body = httpGetWithUa(url, "https://www.baidu.com/", sBdCookie, sBdUa, false);
         if (body == null || body.isEmpty() || !body.trim().startsWith("{")) return "";
         try {
             JSONObject obj = new JSONObject(body);
@@ -308,7 +447,8 @@ final class ParcelTracker {
 
     private static TraceResult baiduFetch(String cleanNo, String comHint, String phone) {
         if (!ensureBaiduSession(false)) {
-            return new TraceResult(false, comHint, "", "", null, "百度会话获取失败", "baidu");
+            String err = sBdLastErr.isEmpty() ? "百度会话获取失败" : sBdLastErr;
+            return new TraceResult(false, comHint, "", "", null, err, "baidu");
         }
         String bdCom = mapToBaiduCom(comHint);
         if (bdCom.isEmpty()) {
@@ -342,7 +482,7 @@ final class ParcelTracker {
         if (phone != null && !phone.isEmpty()) {
             sb.append("&phone=").append(urlEnc(phone));
         }
-        String body = httpGetWithUa(sb.toString(), "https://www.baidu.com/", sBdCookie, DESKTOP_UA, false);
+        String body = httpGetWithUa(sb.toString(), "https://www.baidu.com/", sBdCookie, sBdUa, false);
         if (body == null || body.isEmpty()) {
             return new TraceResult(false, normalizeCom(bdCom), "", "", null, "百度接口无响应", "baidu");
         }
@@ -375,11 +515,6 @@ final class ParcelTracker {
                 return new TraceResult(false, normalizeCom(retCom), "", "", null, "暂未查到真实物流信息", "baidu");
             }
             String overall = nodes.get(0).stage;
-            if ("3".equals(retState)
-                    && !ParcelParse.STAGE_READY.equals(overall)
-                    && ParcelParse.stageOrder(overall) < ParcelParse.stageOrder(ParcelParse.STAGE_SIGNED)) {
-                overall = ParcelParse.STAGE_SIGNED;
-            }
             String stdCom = normalizeCom(retCom);
             return new TraceResult(true, stdCom, carrierName(stdCom), overall, nodes, "", "baidu");
         } catch (Throwable t) {
@@ -436,7 +571,8 @@ final class ParcelTracker {
                         msg.isEmpty() ? "暂无物流轨迹" : msg, "ickd");
             }
             int st = obj.optInt("status", 0);
-            String apiState = (st == 3) ? "3" : ((st == 1) ? "1" : "");
+            // ickd 官方 status：0=无/失败, 1=正常(揽收/在途), 2=派送中, 3=已签收, 4=异常/退回
+            String apiState = (st == 3) ? "3" : ((st == 2) ? "5" : "");
             List<TraceNode> nodes = parseFlexibleArray(data, apiState);
             if (nodes.isEmpty()) {
                 return new TraceResult(false, retCom, "", "", null, "暂无真实物流轨迹", "ickd");
@@ -530,15 +666,30 @@ final class ParcelTracker {
                         "查无真实轨迹（可能未揽收、单号有误或需填手机尾号）", "kuaidi100");
             }
             String overall = nodes.get(0).stage;
-            if ("3".equals(state)
-                    && !ParcelParse.STAGE_READY.equals(overall)
-                    && ParcelParse.stageOrder(overall) < ParcelParse.stageOrder(ParcelParse.STAGE_SIGNED)) {
-                overall = ParcelParse.STAGE_SIGNED;
-            }
             return new TraceResult(true, com, carrierName(com), overall, nodes, "", "kuaidi100");
         } catch (Throwable t) {
             return new TraceResult(false, com, "", "", null, "解析结果失败", "kuaidi100");
         }
+    }
+
+    /** 判断是否属于 m.kuaidi.com 蜜罐假轨迹（命中任意一条即视为整组轨迹不可信）。 */
+    static boolean isHoneypotNode(String ctx) {
+        if (ctx == null) return false;
+        String s = ctx.trim();
+        if (s.isEmpty()) return false;
+        return s.contains("三方路由信息订阅成功")
+                || s.contains("物流感恩与您共赴这一程")
+                || s.contains("成都祥福集散分拣中心")
+                || s.contains("郑州经南综合接货仓")
+                || s.contains("郑州凤栖集货分拣中心")
+                || s.contains("四川京成运达邮政快递")
+                || s.contains("青城山风拂过竹林梢")
+                || s.contains("借一缕青城仙气")
+                || s.contains("分拣中心已收箱，箱号TA")
+                || (s.contains("长途运输") && s.contains("距离下一站") && s.contains("KM。"))
+                || s.equals("您的快件已揽收完成")
+                || s.equals("您的快件已揽收完成。")
+                || s.equals("打包完成");
     }
 
     /** 过滤「查无结果」占位节点与已知第三方蜜罐假轨迹。 */
@@ -550,10 +701,7 @@ final class ParcelTracker {
                 || s.contains("查无结果") || s.contains("查询无结果")
                 || s.contains("暂无物流信息") || s.contains("单号不存在")
                 || s.contains("快递公司参数异常") || s.contains("参数错误")
-                || s.contains("三方路由信息订阅成功")
-                || s.contains("物流感恩与您共赴这一程")
-                || s.contains("成都祥福集散分拣中心")
-                || s.contains("郑州经南综合接货仓")) {
+                || isHoneypotNode(s)) {
             return true;
         }
         return false;

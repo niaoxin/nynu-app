@@ -8570,13 +8570,12 @@ html[data-theme="dark"] .acctchip:active .acctchip-in { background: rgba(255, 25
 .pci-sync.busy { color: var(--accent); font-weight: 500; }
 .pci-sync.warn { color: var(--warn-text); }
 
-/* 取快递页：顶固定（身份码+查单+手动贴+筛选） / 下方取件目录独立丝滑滑动 */
+/* 取快递页：整体可上下丝滑滑动，筛选条吸顶（未开通知权时也不会挤没下方快递列表） */
 .pc-page {
   overflow: hidden;
 }
 .pc-top {
-  flex: 0 0 auto;
-  padding: 2px 14px 0;
+  padding: 2px 0 0;
 }
 .pc-scroll {
   flex: 1 1 auto;
@@ -8586,7 +8585,19 @@ html[data-theme="dark"] .acctchip:active .acctchip-in { background: rgba(255, 25
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
   padding: 0 14px calc(env(safe-area-inset-bottom) + 18px);
-  transform: translateZ(0);
+}
+.pctabs-stick {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: var(--bg);
+  padding: 2px 0 8px;
+  margin: 0 -2px;
+  padding-left: 2px;
+  padding-right: 2px;
+}
+.pctabs-stick .pctabs {
+  margin-bottom: 0;
 }
 
 /* 顶部超紧凑身份码条 */
@@ -8657,14 +8668,29 @@ html[data-theme="dark"] .acctchip:active .acctchip-in { background: rgba(255, 25
   font-size: calc(10.5px*var(--fs-k,1)); opacity: .72; font-variant-numeric: tabular-nums;
 }
 
-/* 卡片主结构 + 左滑删除容器 */
+/* 独立快递卡片 + 左滑删除容器 */
+.pclist {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
 .pci {
   position: relative;
   overflow: hidden;
   padding: 0;
+  margin: 0;
+  border-radius: var(--r);
+  background: var(--card);
+  box-shadow: var(--shadow);
   contain: layout style;
 }
-.pci + .pci { border-top: .5px solid var(--rule); }
+.pci.is-open {
+  box-shadow: 0 4px 16px rgba(15, 23, 42, .08);
+}
+.pci + .pci { border-top: 0; }
 .pci-del-bg {
   position: absolute; top: 0; right: 0; bottom: 0; width: 100%;
   display: flex; align-items: stretch; justify-content: flex-end;
@@ -8683,7 +8709,8 @@ html[data-theme="dark"] .acctchip:active .acctchip-in { background: rgba(255, 25
 .pci-inner {
   position: relative; z-index: 1;
   background: var(--card);
-  padding: 12px 14px;
+  padding: 13px 14px;
+  border-radius: var(--r);
   touch-action: pan-y;
   transform: translate3d(0, 0, 0);
   will-change: transform;
@@ -8833,7 +8860,8 @@ html[data-theme="dark"] .acctchip:active .acctchip-in { background: rgba(255, 25
 .pci.is-done .pci-track { color: var(--faint); font-weight: 600; }
 .pci.is-done .pci-cell { opacity: .6; }
 
-.pclist { padding: 0; }
+.pci-raw-brief[hidden] { display: none; }
+.pclist-old-unused { padding: 0; }
 .pcdonelist .row { min-height: 44px; }
 .pc-clear-bar {
   display: flex; justify-content: flex-end; margin: -4px 4px 12px;
@@ -8851,7 +8879,7 @@ html[data-theme="dark"] .acctchip:active .acctchip-in { background: rgba(255, 25
 
 /* 通知使用权那道引导。用强调色底而不是红色：它不是一个错误，
    只是少点了一个开关 —— 红卡会让人以为功能坏了。 */
-.pcperm { padding: 14px 16px; background: var(--accent-soft); box-shadow: none; }
+.pcperm { padding: 12px 14px; margin-bottom: 8px; background: var(--accent-soft); box-shadow: none; }
 .pcperm-t { margin: 0 0 4px; font-size: calc(14px*var(--fs-k,1)); font-weight: 650; color: var(--text); }
 .pcperm-s { margin: 0 0 10px; font-size: calc(12px*var(--fs-k,1)); line-height: 1.55; color: var(--sub); }
 .pcperm .btn { min-height: 40px; }

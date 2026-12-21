@@ -948,57 +948,59 @@
       </button>
     </header>
 
-    <div class="pc-top">
-      <div class="card pcperm" id="pcPerm" hidden>
-        <p class="pcperm-t">还差一步：打开通知使用权</p>
-        <p class="pcperm-s">开了之后，短信、微信推送及各快递 App 的揽收/运输/派件/取件码/签收/已取通知都会实时收录。</p>
-        <button class="btn primary block" id="pcPermGo">去开启</button>
-      </div>
-
-      <!-- 身份码置于最上方，紧凑单行 -->
-      <div class="pc-idbar">
-        <span class="pc-idlbl">身份码</span>
-        <button type="button" class="pcbtn pcbtn-sm" data-entry="pdd_code">拼多多</button>
-        <button type="button" class="pcbtn pcbtn-sm" data-entry="cn_code">菜鸟</button>
-      </div>
-
-      <!-- 查物流单号栏（紧凑） -->
-      <div class="card pcquery">
-        <div class="pcq-row">
-          <input id="pcQueryNo" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="输入运单号查物流（SF / YT / JD...）">
-          <input id="pcQueryPhone" type="text" inputmode="numeric" maxlength="4" autocomplete="off" spellcheck="false" placeholder="尾号">
-          <button class="btn primary" id="pcQueryGo">查物流</button>
+    <!-- 整体可丝滑上下滑动（包括未开通知权限提示卡片），筛选条自动吸顶 -->
+    <div class="pc-scroll" id="pcScroll">
+      <div class="pc-top">
+        <div class="card pcperm" id="pcPerm" hidden>
+          <p class="pcperm-t">还差一步：打开通知使用权</p>
+          <p class="pcperm-s">开了之后，短信、微信推送及各快递 App 的揽收/运输/派件/取件码/签收通知都会实时收录。</p>
+          <button class="btn primary block" id="pcPermGo">去开启</button>
         </div>
-        <div class="pcq-hint" id="pcQueryHint" hidden></div>
-      </div>
 
-      <!-- 手动贴一条物流 / 取件通知（位于查询栏下方，点击向下展开） -->
-      <div class="card pcadd">
-        <button class="row tap pcadd-hd" id="pcAddToggle">
-          <span class="k">手动贴一条物流 / 取件通知</span>
-          <span class="rowend">
-            <svg class="rowico" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
-          </span>
-        </button>
-        <div id="pcAddBox" hidden>
-          <textarea id="pcAddText" rows="3" placeholder="把短信或通知原文贴进来，支持揽收/运输/派件/取件码/签收/已取，例如：&#10;【顺丰速运】运单SF1234567890已派送中，请保持电话畅通。"></textarea>
-          <div class="pcaddrow">
-            <span class="pcaddmsg" id="pcAddMsg"></span>
-            <button class="btn primary" id="pcAddGo">收下</button>
+        <!-- 身份码置于最上方，紧凑单行 -->
+        <div class="pc-idbar">
+          <span class="pc-idlbl">身份码</span>
+          <button type="button" class="pcbtn pcbtn-sm" data-entry="pdd_code">拼多多</button>
+          <button type="button" class="pcbtn pcbtn-sm" data-entry="cn_code">菜鸟</button>
+        </div>
+
+        <!-- 查物流单号栏（紧凑） -->
+        <div class="card pcquery">
+          <div class="pcq-row">
+            <input id="pcQueryNo" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="输入运单号查物流（SF / YT / JD...）">
+            <input id="pcQueryPhone" type="text" inputmode="numeric" maxlength="4" autocomplete="off" spellcheck="false" placeholder="尾号">
+            <button class="btn primary" id="pcQueryGo">查物流</button>
+          </div>
+          <div class="pcq-hint" id="pcQueryHint" hidden></div>
+        </div>
+
+        <!-- 手动贴一条物流 / 取件通知（位于查询栏下方，点击向下展开） -->
+        <div class="card pcadd">
+          <button class="row tap pcadd-hd" id="pcAddToggle">
+            <span class="k">手动贴一条物流 / 取件通知</span>
+            <span class="rowend">
+              <svg class="rowico" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+            </span>
+          </button>
+          <div id="pcAddBox" hidden>
+            <textarea id="pcAddText" rows="3" placeholder="把短信或通知原文贴进来，支持揽收/运输/派件/取件码/签收，例如：&#10;【顺丰速运】运单SF1234567890已派送中，请保持电话畅通。"></textarea>
+            <div class="pcaddrow">
+              <span class="pcaddmsg" id="pcAddMsg"></span>
+              <button class="btn primary" id="pcAddGo">收下</button>
+            </div>
           </div>
         </div>
       </div>
 
-      <div class="pctabs" id="pcTabs" role="tablist" aria-label="包裹阶段筛选">
-        <button type="button" class="pctab on" data-tab="all">全部<span class="pcn" id="pcNAll"></span></button>
-        <button type="button" class="pctab" data-tab="ready">待取<span class="pcn" id="pcNReady"></span></button>
-        <button type="button" class="pctab" data-tab="transit">运输<span class="pcn" id="pcNTransit"></span></button>
-        <button type="button" class="pctab" data-tab="done">已签收<span class="pcn" id="pcNDone"></span></button>
+      <div class="pctabs-stick">
+        <div class="pctabs" id="pcTabs" role="tablist" aria-label="包裹阶段筛选">
+          <button type="button" class="pctab on" data-tab="all">全部<span class="pcn" id="pcNAll"></span></button>
+          <button type="button" class="pctab" data-tab="ready">待取<span class="pcn" id="pcNReady"></span></button>
+          <button type="button" class="pctab" data-tab="transit">运输<span class="pcn" id="pcNTransit"></span></button>
+          <button type="button" class="pctab" data-tab="done">已签收<span class="pcn" id="pcNDone"></span></button>
+        </div>
       </div>
-    </div>
 
-    <!-- 下方取件目录：占据全部剩余高度，独立丝滑上下滑动 -->
-    <div class="pc-scroll" id="pcScroll">
       <div id="pcList"></div>
     </div>
   </section>

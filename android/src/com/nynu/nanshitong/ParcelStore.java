@@ -331,7 +331,7 @@ final class ParcelStore {
             if (o.optString("trackNo", "").isEmpty()) continue;
             if (o.optBoolean("manualDone", false)) continue;
             boolean done = o.optBoolean("done", false);
-            boolean oldUnverified = !"remote_v3".equals(o.optString("stageSource", ""));
+            boolean oldUnverified = !"remote_v6".equals(o.optString("stageSource", ""));
             if (!done || oldUnverified) {
                 out.add(o);
             }
@@ -373,7 +373,7 @@ final class ParcelStore {
             try {
                 o.put("syncing", false);
                 o.put("syncAt", now);
-                String srcLabel = "baidu".equals(r.source) ? "百度"
+                String srcLabel = ("baidu".equals(r.source) || "baidu_web".equals(r.source)) ? "百度"
                         : ("ickd".equals(r.source) ? "爱查快递"
                         : ("kuaidi100".equals(r.source) ? "快递100" : "远程"));
                 o.put("syncMsg", "已更新 " + r.nodes.size() + " 条进度（" + srcLabel + "）");
@@ -417,7 +417,7 @@ final class ParcelStore {
 
                 // 状态更新：除非用户手动标记「已签收」，否则以最新远程轨迹为准（可自动纠正旧版误判的已签收）
                 String newStage = r.overallStage;
-                o.put("stageSource", "remote_v3");
+                o.put("stageSource", "remote_v6");
                 if (ParcelParse.isValidStage(newStage) && !o.optBoolean("manualDone", false)) {
                     o.put("stage", newStage);
                     boolean done = ParcelParse.isDoneStage(newStage);
@@ -649,61 +649,89 @@ final class ParcelStore {
             if (!o.has("syncAt")) o.put("syncAt", 0L);
             if (!o.has("manualDone")) o.put("manualDone", false);
 
-            // 自愈：清理旧版「查无结果」被误标成已签收，或来自 m.kuaidi.com 蜜罐假轨迹的记录
+            // 自愈：彻底清空任何来自旧版 m.kuaidi.com 蜜罐假轨迹（哪怕部分节点之前被漏删，或 syncMsg 已被覆盖）
             String src = o.optString("stageSource", "");
             String syncMsg = o.optString("syncMsg", "");
             String rawTxt = o.optString("raw", "");
-            boolean hasFakeRaw = ParcelTracker.isFakeOrPlaceholder(rawTxt);
-            boolean hasFakeNode = false;
+            boolean hasHoneypot = ParcelTracker.isHoneypotNode(rawTxt) || syncMsg.contains("快递网");
+            boolean hasPlaceholder = ParcelTracker.isFakeOrPlaceholder(rawTxt);
             JSONArray tlCheck = o.optJSONArray("timeline");
             if (tlCheck != null) {
                 for (int i = 0; i < tlCheck.length(); i++) {
                     JSONObject n = tlCheck.optJSONObject(i);
-                    if (n != null && ParcelTracker.isFakeOrPlaceholder(n.optString("text", ""))) {
-                        hasFakeNode = true;
+                    if (n == null) continue;
+                    String nt = n.optString("text", "");
+                    if (ParcelTracker.isHoneypotNode(nt)) {
+                        hasHoneypot = true;
+                        hasPlaceholder = true;
                         break;
+                    }
+                    if (ParcelTracker.isFakeOrPlaceholder(nt)) {
+                        hasPlaceholder = true;
                     }
                 }
             }
             if (!o.optBoolean("manualDone", false)
-                    && !"remote_v3".equals(src)
-                    && !"cleaned_v3".equals(src)
-                    && (hasFakeRaw || hasFakeNode || syncMsg.contains("快递网"))) {
-                String fallbackNote = "已清除无效或异常接口数据，请点刷新或「网页查看」核对真实轨迹";
-                JSONArray cleanTl = new JSONArray();
-                if (tlCheck != null) {
-                    for (int i = 0; i < tlCheck.length(); i++) {
-                        JSONObject n = tlCheck.optJSONObject(i);
-                        if (n == null) continue;
-                        String nt = n.optString("text", "");
-                        if (ParcelTracker.isFakeOrPlaceholder(nt)) continue;
-                        cleanTl.put(n);
-                    }
-                }
-                if (syncMsg.contains("快递网") && hasFakeNode) {
-                    cleanTl = new JSONArray();
-                }
-                if (cleanTl.length() == 0) {
-                    cleanTl.put(makeTimelineNode(ParcelParse.STAGE_TRACKING, fallbackNote, System.currentTimeMillis()));
+                    && !"remote_v6".equals(src)
+                    && !"cleaned_v5".equals(src)) {
+                if (hasHoneypot) {
+                    // 整组轨迹来自蜜罐假接口，全部清空，绝不残留哪怕一条假揽件/假中转节点
+                    String cleanNote = "已清除旧接口虚假轨迹，请点右上角刷新重新查询";
+                    JSONArray cleanTl = new JSONArray();
+                    cleanTl.put(makeTimelineNode(ParcelParse.STAGE_TRACKING, cleanNote, System.currentTimeMillis()));
                     o.put("stage", ParcelParse.STAGE_TRACKING);
                     o.put("done", false);
                     o.remove("doneTs");
-                    o.put("raw", fallbackNote);
-                    o.put("syncMsg", "接口未返回真实轨迹，可点「网页查看」");
+                    o.put("raw", cleanNote);
+                    o.put("syncMsg", "已清除旧版假轨迹，请刷新");
+                    o.put("timeline", cleanTl);
+                    o.put("stageSource", "cleaned_v5");
+                    healed = true;
                 } else {
-                    JSONObject top = cleanTl.optJSONObject(0);
-                    String fixed = top != null
-                            ? ParcelParse.classifyRemoteStage(top.optString("text", ""), "")
-                            : ParcelParse.STAGE_TRACKING;
-                    o.put("stage", fixed);
-                    boolean nowDone = ParcelParse.isDoneStage(fixed);
-                    o.put("done", nowDone);
-                    if (!nowDone) o.remove("doneTs");
-                    if (top != null) o.put("raw", top.optString("text", ""));
+                    JSONArray cleanTl = new JSONArray();
+                    if (tlCheck != null) {
+                        for (int i = 0; i < tlCheck.length(); i++) {
+                            JSONObject n = tlCheck.optJSONObject(i);
+                            if (n == null) continue;
+                            String nt = n.optString("text", "");
+                            if (ParcelTracker.isFakeOrPlaceholder(nt)) continue;
+                            n.put("stage", ParcelParse.classifyRemoteStage(nt, ""));
+                            cleanTl.put(n);
+                        }
+                    }
+                    if (hasPlaceholder) {
+                        String fallbackNote = "暂未查到真实轨迹，请点刷新或「网页查看」";
+                        if (cleanTl.length() == 0) {
+                            cleanTl.put(makeTimelineNode(ParcelParse.STAGE_TRACKING, fallbackNote, System.currentTimeMillis()));
+                            o.put("stage", ParcelParse.STAGE_TRACKING);
+                            o.put("done", false);
+                            o.remove("doneTs");
+                            o.put("raw", fallbackNote);
+                        } else {
+                            JSONObject top = cleanTl.optJSONObject(0);
+                            String fixed = top != null ? top.optString("stage", ParcelParse.STAGE_TRACKING) : ParcelParse.STAGE_TRACKING;
+                            o.put("stage", fixed);
+                            boolean nowDone = ParcelParse.isDoneStage(fixed);
+                            o.put("done", nowDone);
+                            if (!nowDone) o.remove("doneTs");
+                            if (top != null) o.put("raw", top.optString("text", ""));
+                        }
+                        o.put("timeline", cleanTl);
+                        o.put("stageSource", "cleaned_v5");
+                        healed = true;
+                    } else if (cleanTl.length() > 0 && ParcelParse.STAGE_SIGNED.equals(stage)) {
+                        JSONObject top = cleanTl.optJSONObject(0);
+                        String fixed = top != null ? top.optString("stage", stage) : stage;
+                        if (ParcelParse.isValidStage(fixed) && !ParcelParse.STAGE_SIGNED.equals(fixed)) {
+                            o.put("stage", fixed);
+                            o.put("done", ParcelParse.isDoneStage(fixed));
+                            o.remove("doneTs");
+                            o.put("timeline", cleanTl);
+                            o.put("stageSource", "cleaned_v5");
+                            healed = true;
+                        }
+                    }
                 }
-                o.put("timeline", cleanTl);
-                o.put("stageSource", "cleaned_v3");
-                healed = true;
             }
         } catch (Throwable ignored) {
         }

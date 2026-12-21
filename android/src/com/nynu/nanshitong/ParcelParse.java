@@ -195,7 +195,15 @@ final class ParcelParse {
     // ---------------------------------------------------------------- 五阶段状态词
 
     private static final Pattern PICKED = Pattern.compile(
-            "已取件|已取出|已完成取件|取件成功|完成取件|您已从.{0,20}取出|已领走|已成功取件");
+            "已取出|已完成取件|完成取件|您已从.{0,20}取出|已领走|已成功取件|取件成功|已取件");
+
+    private static final Pattern RECIPIENT_PICKED = Pattern.compile(
+            "已取出|已完成取件|完成取件|取件完成|已取走|您已从.{0,20}取出|已领走|已成功取件|取件成功"
+                    + "|您已.{0,12}(?:取件|取出|领取)|凭.{0,24}(?:已取件|取件成功)");
+
+    private static final Pattern COURIER_PICKUP = Pattern.compile(
+            "快递员|小哥|揽收员|取件员|揽收|揽件|上门取件|已收取|正在发往|等待发出"
+                    + "|等待揽收|待揽收|已寄出|商家已发货|已发货|已收件|收件完成|已打包|打包完成");
 
     private static final Pattern PICKED_CODE = Pattern.compile(
             "凭\\s*(?:码\\s*)?[「『【\\[]?([0-9A-Za-z][0-9A-Za-z\\-—–·]{2,19})[」』】\\]]?");
@@ -250,8 +258,11 @@ final class ParcelParse {
         String trackNo = trackNoOf(t);
         String tailNo = tailNoOf(t, trackNo);
 
-        // ① 已取件 / 已签收（统一为「已签收」，注意：代签且带取件码时仍归为「待取件」）
-        if (PICKED.matcher(t).find() && !t.contains("待取件") && !t.contains("请及时取件")) {
+        // ① 收件人已取件（统一为「已签收」；注意区分「快递员已取件/揽件」！）
+        boolean isCourierPickup = COURIER_PICKUP.matcher(t).find()
+                && !RECIPIENT_PICKED.matcher(t).find();
+        if (PICKED.matcher(t).find() && !isCourierPickup
+                && !t.contains("待取件") && !t.contains("请及时取件")) {
             Hit h = parsePickupRaw(t, true);
             String site = (h != null && h.site != null) ? h.site : siteOf(t);
             List<String> codes = (h != null && h.codes != null) ? h.codes : Collections.<String>emptyList();
@@ -295,7 +306,8 @@ final class ParcelParse {
         }
 
         // ⑤ 揽收（先于「发往」判断，避免「已揽收，正在发往郑州」被误归为运输中；若已明确到转运/分拨中心则归为运输中）
-        if (COLLECTED.matcher(t).find() && !HUB_WORD.matcher(t).find()) {
+        if ((COLLECTED.matcher(t).find() || isCourierPickup) && !HUB_WORD.matcher(t).find()
+                && !t.contains("已到达") && !t.contains("已离开")) {
             return new Event(STAGE_COLLECTED, brand, trackNo, tailNo,
                     Collections.<String>emptyList(), "", siteOrHubOf(t));
         }
@@ -408,16 +420,27 @@ final class ParcelParse {
             "(?:已到达|到达|抵达|已抵达).{0,24}(?:转运|分拨|集散|分拣|中转|营业部|营业点|网点|分部|处理中心|站点|市|县|区)");
 
     private static final Pattern TRANSIT_EXTRA = Pattern.compile(
-            "已收件|收件完成|装车|卸车|扫描|快件离开|离开.*?(?:中心|网点|营业部|营业点|站点)|在途|运输");
+            "装车|卸车|扫描|快件离开|离开.*?(?:中心|网点|营业部|营业点|站点)|在途|运输");
+
+    private static final Pattern COLLECTED_EXTRA = Pattern.compile(
+            "已收件|收件完成|已收取|揽件|揽收|已取件|已打包|打包完成|等待揽收|待揽收|已寄出|已打单");
 
     private static final Pattern STATION_WORD = Pattern.compile(
             "驿站|近邻宝|丰巢|快递柜|自提点|自提柜|代收点|代收|菜鸟|兔喜|妈妈驿站|暂存");
 
-    /** 给远程轨迹节点（已确认属于快递）分类阶段，可结合接口返回的 state 提示（快递100语义）。 */
+    /** 给远程轨迹节点（已确认属于快递）分类阶段，仅在文本无明确阶段词时才用 apiState 兜底。 */
     static String classifyRemoteStage(String rawText, String apiState) {
         String t = (rawText == null) ? "" : normalize(rawText);
         if (!t.isEmpty()) {
-            if (PICKED.matcher(t).find() && !t.contains("待取件") && !t.contains("请及时取件")) {
+            boolean isCourierPickup = COURIER_PICKUP.matcher(t).find()
+                    && !RECIPIENT_PICKED.matcher(t).find();
+            if (RECIPIENT_PICKED.matcher(t).find()
+                    && !t.contains("待取件") && !t.contains("请及时取件")) {
+                return STAGE_SIGNED;
+            }
+            if (PICKED.matcher(t).find() && !isCourierPickup
+                    && STATION_WORD.matcher(t).find()
+                    && !t.contains("待取件") && !t.contains("请及时取件")) {
                 return STAGE_SIGNED;
             }
             if (SIGNED.matcher(t).find()) {
@@ -437,7 +460,11 @@ final class ParcelParse {
                     || (ARRIVE.matcher(t).find() && (t.contains("驿站") || t.contains("近邻宝") || t.contains("丰巢") || t.contains("快递柜"))))) {
                 return STAGE_READY;
             }
-            if (COLLECTED.matcher(t).find() && !HUB_WORD.matcher(t).find()) return STAGE_COLLECTED;
+            if ((COLLECTED.matcher(t).find() || COLLECTED_EXTRA.matcher(t).find() || isCourierPickup)
+                    && !HUB_WORD.matcher(t).find()
+                    && !t.contains("已到达") && !t.contains("已离开")) {
+                return STAGE_COLLECTED;
+            }
             if (TRANSIT.matcher(t).find() || TRANSIT_HUB_TAIL.matcher(t).find() || TRANSIT_EXTRA.matcher(t).find()) {
                 return STAGE_TRANSIT;
             }
