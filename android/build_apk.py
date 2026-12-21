@@ -98,8 +98,8 @@ CNB_APK_NAME = "南师通.apk"
 GH_REPO = "niaoxin/nynu-app"
 GH_PROXY_PREFIX = "https://gh-proxy.com/"
 
-VERSION_NAME = "0.1.33"
-VERSION_CODE = 34
+VERSION_NAME = "0.1.47"
+VERSION_CODE = 48
 PKG = "com.nynu.nanshitong"
 
 # 2026-11-01：`--debug` 让 APK 带 debuggable=true（aapt2 的 --debug-mode）。

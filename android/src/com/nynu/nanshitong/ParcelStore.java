@@ -6,42 +6,31 @@ import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * 取件码本地库。0.55.0 加。
- *
- * ================================================================
- * 为什么不上服务器
- * ================================================================
- * 取件码是**能直接拿到别人包裹的东西**：码 + 驿站 = 快递归谁。它比课表、
- * 比积分重要得多。所以这一份数据只在手机上，走 `SharedPreferences`
- * 的私有目录（跟 CredStore 一样是 app 内部存储，别的应用读不到），
- * 不落日志、不上报、不进任何接口。
- *
- * 顺带一个好处：不用登录、不用建账号，装上就能用。
- *
- * ================================================================
- * 为什么是 SharedPreferences 而不是 SQLite
- * ================================================================
- * 一个人同时在等取的包裹，最多十几条；库上限 {@link #CAP} 条，按时间倒序。
- * 这个体量下 SQLite 的建表、迁移、游标全是负担 —— 而 0.55.0 的包只有 600 KB，
- * 为十几条记录引一个数据库不合适。真到几百条那天再换。
- *
- * 🔴 写入必须 `synchronized`：通知是**并行**来的（短信和微信可能同一秒响），
- *    读-改-写不锁的话后一条会把前一条覆盖掉 —— 表现就是「明明收到了却没记上」。
+ * 快递进度与取件码本地库（parcel_v1）。
+ * 全程只存本机 SharedPreferences 私有目录，不上传、不上报。
+ * 支持：
+ *   - 揽收 / 运输中 / 派件中 / 待取件 / 已签收 / 已取件 / 查询中（主动单号）
+ *   - 同一包裹自动合并进度并维护 timeline 时间轴（最多 20 条，新的在前）
+ *   - 兼容读取旧版记录（自动补齐 stage / timeline）
  */
 final class ParcelStore {
 
     private static final String SP = "parcel_v1";
     private static final String K = "items";
 
-    /** 库的硬上限。超了从**最老的已取**开始删，再不够删最老的待取。 */
-    private static final int CAP = 80;
+    private static final int CAP = 100;
+    private static final int MAX_TIMELINE = 20;
 
-    /** 同一个码在这么长时间内重复出现，认为是同一条通知的重发（微信 + 短信双推）。 */
-    private static final long DEDUPE_MS = 2L * 60 * 60 * 1000;
-
-    /** 「到件待查」（没码）合并的时间窗。见 {@link #addPending} 的注释。 */
-    private static final long PENDING_MS = 12L * 60 * 60 * 1000;
+    private static final long DEDUPE_SAME_EVENT_MS = 2L * 60 * 60 * 1000;
+    private static final long MERGE_TRACK_MS = 14L * 24 * 60 * 60 * 1000;
+    private static final long MERGE_CODE_MS = 7L * 24 * 60 * 60 * 1000;
+    private static final long MERGE_TAIL_MS = 7L * 24 * 60 * 60 * 1000;
+    private static final long MERGE_BRAND_SITE_MS = 12L * 60 * 60 * 1000;
+    private static final long MERGE_OPEN_SINGLE_MS = 3L * 24 * 60 * 60 * 1000;
 
     private ParcelStore() {
     }
@@ -50,184 +39,243 @@ final class ParcelStore {
         return c.getApplicationContext().getSharedPreferences(SP, Context.MODE_PRIVATE);
     }
 
-    /** 全量列表（时间倒序，新的在前）。读失败就当空 —— 别让一张坏数据把整页打不开。 */
+    /** 全量列表（兼容老记录，自动补齐 stage/timeline）。 */
     static synchronized JSONArray list(Context c) {
         String raw = sp(c).getString(K, "");
         if (raw == null || raw.isEmpty()) return new JSONArray();
         try {
-            return dropProgressOnly(new JSONArray(raw));
+            JSONArray arr = new JSONArray(raw);
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                normalizeItem(o);
+                out.put(o);
+            }
+            return out;
         } catch (Throwable t) {
             return new JSONArray();
         }
     }
 
-    /**
-     * 把「进度推送被当成到件待查」的旧脏数据挡在列表外。
-     *
-     * 🔴 0.58.0 之前，`isParcelNotice` 只要看见「驿站」两个字就记一条待查，
-     *    于是每个包裹的每条进度都留在库里（用户手机上就是这样一片「通知里
-     *    没有码」）。改了判据之后**新的一律不记**，但已经躺在库里的那些不会
-     *    自己消失 —— 用户升级完看到的还是同一屏垃圾，会以为没修好。
-     *    这里只挡「没码 + 原文明显是进度」的，其余照旧（不误删真实待查）。
-     *    不在这里落盘：读的时候过滤就够了，下一次任何写操作会自然把脏数据丢掉。
-     */
-    private static JSONArray dropProgressOnly(JSONArray arr) {
-        JSONArray out = new JSONArray();
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject o = arr.optJSONObject(i);
-            if (o == null) continue;
-            if (o.optString("code", "").isEmpty()
-                    && ParcelParse.progressNotice(o.optString("raw", ""))) {
-                continue;
-            }
-            out.put(o);
-        }
-        return out;
-    }
-
-    /**
-     * 收一条。返回 true = 真的新增了，false = 判成重复、没动。
-     *
-     * 去重口径：**码 + 地点**都相同，且在 {@link #DEDUPE_MS} 之内。
-     * 只比码不行：同一个码过几天可能被驿站重新分配给另一个包裹；
-     * 只比地点更不行：一个柜子里天天有包裹。
-     */
+    /** 兼容旧调用：直接保存取件码 Hit。 */
     static synchronized boolean add(Context c, ParcelParse.Hit h, String pkg, String raw) {
         if (h == null) return false;
-        long now = System.currentTimeMillis();
-        JSONArray arr = list(c);
-        String key = keyOf(h);
-        JSONArray out = new JSONArray();
-        boolean dup = false;
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject o = arr.optJSONObject(i);
-            if (o == null) continue;
-            boolean same = key.equals(keyOf(o));
-            long ts = o.optLong("ts", 0);
-            if (same && now - ts < DEDUPE_MS) {
-                // 重复：保留原来那条（`done` 状态别被后来的推送抹掉）
-                dup = true;
-                out.put(o);
-            } else {
-                out.put(o);
-            }
-        }
-        if (dup) return false;
+        ParcelParse.Event ev = new ParcelParse.Event(
+                ParcelParse.STAGE_READY, h.brand, "", "", h.codes, h.cell, h.site);
+        return addEvent(c, ev, pkg, raw);
+    }
 
+    /** 兼容旧调用：无码到件提醒。 */
+    static synchronized boolean addPending(Context c, String brand, String site, String raw) {
+        ParcelParse.Event ev = new ParcelParse.Event(
+                ParcelParse.STAGE_READY, brand, "", "", null, "", site);
+        return addEvent(c, ev, "", raw);
+    }
+
+    /**
+     * 收录一条物流事件。返回 true = 新增或有实质更新（状态推进 / 时间轴新增 / 字段补全）。
+     */
+    static synchronized boolean addEvent(Context c, ParcelParse.Event ev, String pkg, String raw) {
+        if (ev == null) return false;
+        long now = System.currentTimeMillis();
+        String text = cut(raw, 300);
+        JSONArray arr = list(c);
+
+        // 先按匹配优先级找同一包裹
+        int matchIdx = findMatchIndex(arr, ev, now);
+        if (matchIdx >= 0) {
+            JSONObject existing = arr.optJSONObject(matchIdx);
+            if (existing == null) return false;
+            boolean changed = mergeInto(existing, ev, pkg, text, now);
+            if (!changed) return false;
+
+            // 将更新后的条目提到最前
+            JSONArray out = new JSONArray();
+            out.put(existing);
+            for (int i = 0; i < arr.length(); i++) {
+                if (i == matchIdx) continue;
+                JSONObject o = arr.optJSONObject(i);
+                if (o != null) out.put(o);
+            }
+            save(c, trim(out));
+            return true;
+        }
+
+        // 新增条目
         JSONObject o = new JSONObject();
         try {
-            o.put("id", Long.toString(now) + "-" + Math.abs(key.hashCode() % 9973));
-            o.put("code", h.code == null ? "" : h.code);
-            // 一条短信可能给两个码（菜鸟两个包裹）。`code` 仍存第一个 ——
-            // 去重键、老版本前端都读它；`codes` 是全量，新前端按它渲染。
-            org.json.JSONArray cs = new org.json.JSONArray();
-            if (h.codes != null) {
-                for (String v : h.codes) cs.put(v == null ? "" : v);
-            }
+            String keySeed = ev.trackNo + "|" + join(ev.codes) + "|" + ev.site + "|" + ev.brand;
+            o.put("id", Long.toString(now) + "-" + Math.abs(keySeed.hashCode() % 9973));
+            o.put("stage", ev.stage);
+            o.put("done", ParcelParse.isDoneStage(ev.stage));
+            o.put("code", ev.code);
+            JSONArray cs = new JSONArray();
+            for (String v : ev.codes) cs.put(v == null ? "" : v);
             o.put("codes", cs);
-            o.put("cell", h.cell == null ? "" : h.cell);
-            o.put("site", h.site == null ? "" : h.site);
-            o.put("brand", h.brand == null ? "快递" : h.brand);
+            o.put("cell", ev.cell);
+            o.put("site", ev.site);
+            o.put("brand", ev.brand);
+            o.put("trackNo", ev.trackNo);
+            o.put("tailNo", ev.tailNo);
+            if (!ev.trackNo.isEmpty()) {
+                ParcelParse.Carrier carrier = ParcelParse.detectCarrier(ev.trackNo);
+                o.put("carrierCode", carrier.code);
+                if ("快递".equals(ev.brand) && !"快递".equals(carrier.name)) {
+                    o.put("brand", carrier.name);
+                }
+            } else {
+                o.put("carrierCode", "");
+            }
             o.put("pkg", pkg == null ? "" : pkg);
             o.put("ts", now);
-            o.put("done", false);
-            // 原文留着：用户说「这个没认对」时，没有原文就只能靠猜。
-            o.put("raw", cut(raw, 300));
-            out.put(o);
+            if (ParcelParse.isDoneStage(ev.stage)) o.put("doneTs", now);
+            o.put("raw", text);
+            JSONArray tl = new JSONArray();
+            tl.put(makeTimelineNode(ev.stage, text, now));
+            o.put("timeline", tl);
         } catch (Throwable t) {
             return false;
+        }
+
+        JSONArray out = new JSONArray();
+        out.put(o);
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject item = arr.optJSONObject(i);
+            if (item != null) out.put(item);
         }
         save(c, trim(out));
         return true;
     }
 
-    /** 「到件待查」：只收到「到了」，没有码。`code` 留空，页面上显示成待查。
-     *
-     *  ================================================================
-     *  🔴 2026-11-30 用户报「弹个快递进度就会被记录」：这条去重原来只比
-     *     **原文全同**，而推送的措辞每次都在变（「已揽收」→「运输中」→
-     *     「派送中」→「已到站」），一条都比不上 ⇒ 一个包裹能攒四五条空条目。
-     *     现在按「谁家寄的 + 放在哪」认：{@code brand + site} 相同、
-     *     且 12 小时内还没取，就当成**同一个包裹的新一条**，把时间挪到现在、
-     *     原文换成最新的，不新增一行。
-     *     为什么是 12 小时而不是更长：驿站当天到、当天取；一个 brand+site 在
-     *     半天里冒第二条，多半是另一个包裹没码（例如两次都没给码），
-     *     这时候合并会让人少拿一件 —— 12 小时是个折中，也和 DEDUPE_MS 同量级。
+    /**
+     * 主动添加一条运单号查询记录。同单号已存在则复用原记录。
      */
-    static synchronized boolean addPending(Context c, String brand, String site, String raw) {
+    static synchronized JSONObject addQuery(Context c, String rawNo, String brandHint) {
+        String trackNo = ParcelParse.cleanTrackNo(rawNo);
+        if (trackNo.isEmpty()) return null;
+        ParcelParse.Carrier carrier = ParcelParse.detectCarrier(trackNo);
+        String brand = (brandHint != null && !brandHint.trim().isEmpty())
+                ? brandHint.trim() : carrier.name;
         long now = System.currentTimeMillis();
         JSONArray arr = list(c);
-        JSONArray out = new JSONArray();
-        JSONObject same = null;          // 同一个包裹的上一条（要挪到最前面去）
-        String key = ParcelParse.pendingKey(brand, site);
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject o = arr.optJSONObject(i);
-            if (o == null) continue;
-            boolean pending = o.optString("code", "").isEmpty()
-                    && !o.optBoolean("done", false);
-            // ① 同一条通知被重复回调（微信 + 系统各推一次）：原文一模一样，直接不动
-            if (pending && raw != null && raw.equals(o.optString("raw", ""))) {
-                return false;
-            }
-            // ② 同一个包裹的**下一条**进度：品牌 + 地点相同、还没取、半天之内
-            if (pending && same == null
-                    && key.equals(ParcelParse.pendingKey(o.optString("brand", ""),
-                                                        o.optString("site", "")))
-                    && now - o.optLong("ts", 0) < PENDING_MS) {
-                same = o;
-                continue;                // 先不放进 out，一会儿挪到最前面
-            }
-            out.put(o);
-        }
-        if (same != null) {
-            try {
-                same.put("ts", now);     // 时间挪到现在：列表按时间倒序，它该在最上面
-                same.put("raw", cut(raw, 300));
-            } catch (Throwable ignored) {
-            }
-            JSONArray head = new JSONArray();
-            head.put(same);
-            for (int i = 0; i < out.length(); i++) {
-                JSONObject o = out.optJSONObject(i);
-                if (o != null) head.put(o);
-            }
-            save(c, trim(head));
-            return false;
-        }
-        try {
-            JSONObject o = new JSONObject();
-            o.put("id", Long.toString(now) + "-p");
-            o.put("code", "");
-            o.put("cell", "");
-            // 地点要存：它和 brand 一起当去重键，也省得用户看到一行没有地点的待查
-            o.put("site", site == null ? "" : site.trim());
-            o.put("brand", brand == null || brand.trim().isEmpty() ? "快递" : brand.trim());
-            o.put("pkg", "");
-            o.put("ts", now);
-            o.put("done", false);
-            o.put("raw", cut(raw, 300));
-            out.put(o);
-        } catch (Throwable t) {
-            return false;
-        }
-        save(c, trim(out));
-        return true;
-    }
 
-    static synchronized void setDone(Context c, String id, boolean done) {
-        JSONArray arr = list(c);
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i);
             if (o == null) continue;
-            if (id != null && id.equals(o.optString("id"))) {
+            if (trackNo.equalsIgnoreCase(o.optString("trackNo", ""))) {
                 try {
-                    o.put("done", done);
-                    if (done) o.put("doneTs", System.currentTimeMillis());
+                    if (o.optString("carrierCode", "").isEmpty()) {
+                        o.put("carrierCode", carrier.code);
+                    }
+                    if ("快递".equals(o.optString("brand", "")) && !"快递".equals(brand)) {
+                        o.put("brand", brand);
+                    }
+                    o.put("ts", now);
                 } catch (Throwable ignored) {
                 }
+                JSONArray out = new JSONArray();
+                out.put(o);
+                for (int j = 0; j < arr.length(); j++) {
+                    if (j == i) continue;
+                    JSONObject item = arr.optJSONObject(j);
+                    if (item != null) out.put(item);
+                }
+                save(c, trim(out));
+                return o;
+            }
+        }
+
+        String tail = trackNo.length() >= 4 ? trackNo.substring(trackNo.length() - 4) : "";
+        String note = "主动查询单号 " + trackNo + "（点击「查实时物流」查看轨迹，通知栏后续进展会自动同步）";
+        JSONObject o = new JSONObject();
+        try {
+            o.put("id", Long.toString(now) + "-q" + Math.abs(trackNo.hashCode() % 997));
+            o.put("stage", ParcelParse.STAGE_TRACKING);
+            o.put("done", false);
+            o.put("code", "");
+            o.put("codes", new JSONArray());
+            o.put("cell", "");
+            o.put("site", "");
+            o.put("brand", brand);
+            o.put("trackNo", trackNo);
+            o.put("tailNo", tail);
+            o.put("carrierCode", carrier.code);
+            o.put("pkg", "query");
+            o.put("ts", now);
+            o.put("raw", note);
+            JSONArray tl = new JSONArray();
+            tl.put(makeTimelineNode(ParcelParse.STAGE_TRACKING, note, now));
+            o.put("timeline", tl);
+        } catch (Throwable t) {
+            return null;
+        }
+        JSONArray out = new JSONArray();
+        out.put(o);
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject item = arr.optJSONObject(i);
+            if (item != null) out.put(item);
+        }
+        save(c, trim(out));
+        return o;
+    }
+
+    /** 标已取 / 撤销。 */
+    static synchronized void setDone(Context c, String id, boolean done) {
+        if (id == null || id.isEmpty()) return;
+        JSONArray arr = list(c);
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null || !id.equals(o.optString("id"))) continue;
+            try {
+                if (done) {
+                    o.put("done", true);
+                    o.put("stage", ParcelParse.STAGE_SIGNED);
+                    o.put("doneTs", now);
+                    prependTimeline(o, ParcelParse.STAGE_SIGNED, "手动标记已签收", now);
+                } else {
+                    String fallback = !o.optString("code", "").isEmpty()
+                            ? ParcelParse.STAGE_READY : ParcelParse.STAGE_TRANSIT;
+                    o.put("done", false);
+                    o.put("stage", fallback);
+                    o.remove("doneTs");
+                    prependTimeline(o, fallback, "撤销完成状态，恢复为" + ParcelParse.stageLabel(fallback), now);
+                }
+                o.put("ts", now);
+            } catch (Throwable ignored) {
             }
         }
         save(c, arr);
+    }
+
+    /** 手动调整包裹状态（揽收 / 运输中 / 派件中 / 待取件 / 已签收 / 已取件）。 */
+    static synchronized boolean setStage(Context c, String id, String stage) {
+        if (id == null || id.isEmpty() || !ParcelParse.isValidStage(stage)) return false;
+        JSONArray arr = list(c);
+        long now = System.currentTimeMillis();
+        boolean found = false;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null || !id.equals(o.optString("id"))) continue;
+            try {
+                o.put("stage", stage);
+                boolean done = ParcelParse.isDoneStage(stage);
+                o.put("done", done);
+                if (done) {
+                    o.put("doneTs", now);
+                } else {
+                    o.remove("doneTs");
+                }
+                o.put("ts", now);
+                prependTimeline(o, stage, "手动更新状态为「" + ParcelParse.stageLabel(stage) + "」", now);
+                found = true;
+            } catch (Throwable ignored) {
+            }
+            break;
+        }
+        if (found) save(c, arr);
+        return found;
     }
 
     static synchronized void del(Context c, String id) {
@@ -242,7 +290,6 @@ final class ParcelStore {
         save(c, out);
     }
 
-    /** 清掉所有「已取」的。取件页上那颗「清理」按它。 */
     static synchronized int clearDone(Context c) {
         JSONArray arr = list(c);
         JSONArray out = new JSONArray();
@@ -260,32 +307,385 @@ final class ParcelStore {
         return n;
     }
 
-    // ---------------------------------------------------------------- 内部
-
-    /** 去重用的键：全部码 + 地点。两边都空（待查）时退回原文前 60 字。 */
-    private static String keyOf(ParcelParse.Hit h) {
-        return join(h.codes) + "|" + (h.site == null ? "" : h.site);
+    /** 列出所有含单号且未完成的包裹（供「刷新」批量静默查单）。 */
+    static synchronized List<JSONObject> listTrackable(Context c) {
+        List<JSONObject> out = new ArrayList<>();
+        JSONArray arr = list(c);
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            if (o.optBoolean("done", false)) continue;
+            if (!o.optString("trackNo", "").isEmpty()) {
+                out.add(o);
+            }
+        }
+        return out;
     }
 
-    private static String keyOf(JSONObject o) {
-        String code = joinCodes(o);
-        String site = o.optString("site", "");
-        if (code.isEmpty() && site.isEmpty()) return "|raw:" + cut(o.optString("raw", ""), 60);
-        return code + "|" + site;
+    /** 更新单条包裹的后台同步状态（不改动轨迹内容）。 */
+    static synchronized void setSyncStatus(Context c, String id, boolean syncing, String msg) {
+        if (id == null || id.isEmpty()) return;
+        JSONArray arr = list(c);
+        boolean found = false;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null || !id.equals(o.optString("id"))) continue;
+            try {
+                o.put("syncing", syncing);
+                o.put("syncMsg", msg == null ? "" : msg);
+                if (!syncing) o.put("syncAt", System.currentTimeMillis());
+                found = true;
+            } catch (Throwable ignored) {
+            }
+            break;
+        }
+        if (found) save(c, arr);
     }
 
-    /** 一条记录的全部码。老版本只存了 `code`，没有 `codes` —— 退回那一个。 */
+    /** 将后台静默查到的物流节点合并进本地卡片，并保留本地已提取的取件码与手动「已取」状态。 */
+    static synchronized boolean applyRemoteTrace(Context c, String id, ParcelTracker.TraceResult r) {
+        if (id == null || id.isEmpty() || r == null || !r.ok || r.nodes == null || r.nodes.isEmpty()) {
+            return false;
+        }
+        JSONArray arr = list(c);
+        long now = System.currentTimeMillis();
+        boolean updated = false;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null || !id.equals(o.optString("id"))) continue;
+            try {
+                o.put("syncing", false);
+                o.put("syncAt", now);
+                String srcLabel = "kuaidi100".equals(r.source) ? "快递100" : ("kuaidi.com".equals(r.source) ? "快递网" : "远程");
+                o.put("syncMsg", "已更新 " + r.nodes.size() + " 条进度（" + srcLabel + "）");
+                if (!r.carrierCode.isEmpty() && !"auto".equals(r.carrierCode)) {
+                    o.put("carrierCode", r.carrierCode);
+                }
+                if (!r.carrierName.isEmpty() && "快递".equals(o.optString("brand", "快递"))) {
+                    o.put("brand", r.carrierName);
+                }
+
+                // 尽量从远程轨迹中提取取件码 / 格口 / 站点（若本地还没有）
+                for (ParcelTracker.TraceNode n : r.nodes) {
+                    if (o.optString("code", "").isEmpty()) {
+                        ParcelParse.Hit h = ParcelParse.parsePickupFromRemote(n.text);
+                        if (h != null) {
+                            o.put("code", h.code);
+                            JSONArray cs = new JSONArray();
+                            for (String v : h.codes) cs.put(v);
+                            o.put("codes", cs);
+                            if (h.cell != null && !h.cell.isEmpty() && o.optString("cell", "").isEmpty()) {
+                                o.put("cell", h.cell);
+                            }
+                            if (h.site != null && !h.site.isEmpty() && o.optString("site", "").isEmpty()) {
+                                o.put("site", h.site);
+                            }
+                        }
+                    }
+                }
+
+                // 构建新时间轴（远程节点 + 保留本地非查询占位的通知节点）
+                JSONArray tl = new JSONArray();
+                for (ParcelTracker.TraceNode n : r.nodes) {
+                    if (tl.length() >= MAX_TIMELINE) break;
+                    tl.put(makeTimelineNode(n.stage, cut(n.text, 300), n.ts));
+                }
+                o.put("timeline", tl);
+
+                ParcelTracker.TraceNode top = r.nodes.get(0);
+                o.put("raw", cut(top.text, 300));
+                if (top.ts > 0) o.put("ts", top.ts);
+
+                // 状态推进：不回退用户手动标记的「已签收」
+                String oldStage = o.optString("stage", ParcelParse.STAGE_TRACKING);
+                String newStage = r.overallStage;
+                if (ParcelParse.isValidStage(newStage)
+                        && !ParcelParse.isDoneStage(oldStage)
+                        && (ParcelParse.stageOrder(newStage) >= ParcelParse.stageOrder(oldStage))) {
+                    o.put("stage", newStage);
+                    boolean done = ParcelParse.isDoneStage(newStage);
+                    o.put("done", done);
+                    if (done) o.put("doneTs", now);
+                    else o.remove("doneTs");
+                }
+                updated = true;
+            } catch (Throwable ignored) {
+            }
+            break;
+        }
+        if (updated) save(c, arr);
+        return updated;
+    }
+
+    // ---------------------------------------------------------------- 合并与去重
+
+    private static int findMatchIndex(JSONArray arr, ParcelParse.Event ev, long now) {
+        // 1. 运单号完全一致（最强匹配）
+        if (!ev.trackNo.isEmpty()) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                if (now - o.optLong("ts", 0) > MERGE_TRACK_MS) continue;
+                String tn = o.optString("trackNo", "");
+                if (!tn.isEmpty() && ev.trackNo.equalsIgnoreCase(tn)) return i;
+            }
+        }
+
+        // 2. 取件码一致（且站点不冲突）
+        if (!ev.codes.isEmpty()) {
+            String evCodes = join(ev.codes);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                if (now - o.optLong("ts", 0) > MERGE_CODE_MS) continue;
+                String oc = joinCodes(o);
+                if (oc.isEmpty() || !oc.equals(evCodes)) continue;
+                String os = o.optString("site", "");
+                if (ev.site.isEmpty() || os.isEmpty() || os.equals(ev.site)
+                        || os.contains(ev.site) || ev.site.contains(os)) {
+                    return i;
+                }
+            }
+        }
+
+        // 3. 尾号 + 品牌匹配
+        if (!ev.tailNo.isEmpty()) {
+            int fallback = -1;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                if (now - o.optLong("ts", 0) > MERGE_TAIL_MS) continue;
+                String ot = o.optString("tailNo", "");
+                if (ot.isEmpty() || !ev.tailNo.equals(ot)) continue;
+                String ob = o.optString("brand", "");
+                if (sameBrand(ev.brand, ob)) {
+                    return i;
+                }
+                if (fallback < 0 && !o.optBoolean("done", false)) {
+                    fallback = i;
+                }
+            }
+            if (fallback >= 0) return fallback;
+        }
+
+        // 4. 无单号/无码事件：与未完成的同品牌+同地点合并（避免刷屏）
+        if (ev.codes.isEmpty() && !ev.site.isEmpty()) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null || o.optBoolean("done", false)) continue;
+                if (now - o.optLong("ts", 0) > MERGE_BRAND_SITE_MS) continue;
+                if (sameBrand(ev.brand, o.optString("brand", ""))
+                        && sameSite(ev.site, o.optString("site", ""))) {
+                    return i;
+                }
+            }
+        }
+
+        // 5. 「已取件 / 已签收」无码无单号时，仅当同站点唯一待取时才自动核销
+        if (ParcelParse.isDoneStage(ev.stage) && ev.codes.isEmpty()
+                && ev.trackNo.isEmpty() && ev.tailNo.isEmpty() && !ev.site.isEmpty()) {
+            int candidate = -1;
+            int count = 0;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null || o.optBoolean("done", false)) continue;
+                if (now - o.optLong("ts", 0) > MERGE_OPEN_SINGLE_MS) continue;
+                if (sameSite(ev.site, o.optString("site", ""))) {
+                    candidate = i;
+                    count++;
+                }
+            }
+            if (count == 1) return candidate;
+        }
+
+        return -1;
+    }
+
+    private static boolean mergeInto(JSONObject o, ParcelParse.Event ev, String pkg, String text, long now) {
+        String oldStage = o.optString("stage", ParcelParse.STAGE_READY);
+        long oldTs = o.optLong("ts", 0);
+        boolean sameEventRecent = oldStage.equals(ev.stage)
+                && text.equals(o.optString("raw", ""))
+                && (now - oldTs < DEDUPE_SAME_EVENT_MS);
+        if (sameEventRecent) return false;
+
+        boolean changed = false;
+        try {
+            // 字段补全（不覆盖已有更具体的信息）
+            if (!ev.trackNo.isEmpty() && o.optString("trackNo", "").isEmpty()) {
+                o.put("trackNo", ev.trackNo);
+                ParcelParse.Carrier c = ParcelParse.detectCarrier(ev.trackNo);
+                if (o.optString("carrierCode", "").isEmpty()) o.put("carrierCode", c.code);
+                changed = true;
+            }
+            if (!ev.tailNo.isEmpty() && o.optString("tailNo", "").isEmpty()) {
+                o.put("tailNo", ev.tailNo);
+                changed = true;
+            }
+            if (!ev.codes.isEmpty() && o.optString("code", "").isEmpty()) {
+                o.put("code", ev.code);
+                JSONArray cs = new JSONArray();
+                for (String v : ev.codes) cs.put(v);
+                o.put("codes", cs);
+                changed = true;
+            }
+            if (!ev.cell.isEmpty() && o.optString("cell", "").isEmpty()) {
+                o.put("cell", ev.cell);
+                changed = true;
+            }
+            if (!ev.site.isEmpty() && (o.optString("site", "").isEmpty()
+                    || (ParcelParse.STAGE_READY.equals(ev.stage) && !ParcelParse.STAGE_READY.equals(oldStage)))) {
+                o.put("site", ev.site);
+                changed = true;
+            }
+            String oldBrand = o.optString("brand", "快递");
+            if (shouldReplaceBrand(oldBrand, ev.brand)) {
+                o.put("brand", ev.brand);
+                changed = true;
+            }
+            if (pkg != null && !pkg.isEmpty() && o.optString("pkg", "").isEmpty()) {
+                o.put("pkg", pkg);
+            }
+
+            // 状态推进（允许「代签后马上出取件码」从 signed 回到 ready）
+            int oldOrder = ParcelParse.stageOrder(oldStage);
+            int newOrder = ParcelParse.stageOrder(ev.stage);
+            boolean promoteToReady = ParcelParse.STAGE_SIGNED.equals(oldStage)
+                    && ParcelParse.STAGE_READY.equals(ev.stage)
+                    && !ev.codes.isEmpty();
+            if (newOrder > oldOrder || promoteToReady) {
+                o.put("stage", ev.stage);
+                boolean done = ParcelParse.isDoneStage(ev.stage);
+                o.put("done", done);
+                if (done) {
+                    o.put("doneTs", now);
+                } else {
+                    o.remove("doneTs");
+                }
+                changed = true;
+            }
+
+            // 时间轴追加
+            boolean addedNode = prependTimelineIfNew(o, ev.stage, text, now);
+            if (addedNode) {
+                o.put("raw", text);
+                o.put("ts", now);
+                changed = true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return changed;
+    }
+
+    private static boolean shouldReplaceBrand(String oldB, String newB) {
+        if (newB == null || newB.isEmpty() || "快递".equals(newB)) return false;
+        if (oldB == null || oldB.isEmpty() || "快递".equals(oldB)) return true;
+        // 站点品牌（近邻宝）不覆盖具体快递公司（京东/顺丰/圆通...）
+        if ("近邻宝".equals(newB) && !"近邻宝".equals(oldB)) return false;
+        if ("近邻宝".equals(oldB) && !"近邻宝".equals(newB)) return true;
+        return false;
+    }
+
+    private static boolean sameBrand(String a, String b) {
+        if (a == null || b == null) return false;
+        if (a.equals(b)) return true;
+        if ("快递".equals(a) || "快递".equals(b)) return true;
+        if ("菜鸟".equals(a) || "菜鸟".equals(b)) return true;
+        return false;
+    }
+
+    private static boolean sameSite(String a, String b) {
+        if (a == null || b == null || a.isEmpty() || b.isEmpty()) return false;
+        return a.equals(b) || a.contains(b) || b.contains(a);
+    }
+
+    private static void normalizeItem(JSONObject o) {
+        try {
+            boolean done = o.optBoolean("done", false);
+            String stage = o.optString("stage", "");
+            if (!ParcelParse.isValidStage(stage)) {
+                stage = done ? ParcelParse.STAGE_SIGNED : ParcelParse.STAGE_READY;
+                o.put("stage", stage);
+            } else if (ParcelParse.STAGE_PICKED.equals(stage)) {
+                stage = ParcelParse.STAGE_SIGNED;
+                o.put("stage", stage);
+            }
+            if (o.optJSONArray("timeline") == null) {
+                JSONArray tl = new JSONArray();
+                String raw = o.optString("raw", "");
+                long ts = o.optLong("ts", 0);
+                if (!raw.isEmpty() || ts > 0) {
+                    tl.put(makeTimelineNode(stage, raw, ts));
+                }
+                o.put("timeline", tl);
+            }
+            if (!o.has("trackNo")) o.put("trackNo", "");
+            if (!o.has("tailNo")) o.put("tailNo", "");
+            if (!o.has("carrierCode")) o.put("carrierCode", "");
+            if (!o.has("syncing")) o.put("syncing", false);
+            if (!o.has("syncMsg")) o.put("syncMsg", "");
+            if (!o.has("syncAt")) o.put("syncAt", 0L);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static JSONObject makeTimelineNode(String stage, String text, long ts) {
+        JSONObject n = new JSONObject();
+        try {
+            n.put("stage", stage);
+            n.put("text", text == null ? "" : text);
+            n.put("ts", ts);
+        } catch (Throwable ignored) {
+        }
+        return n;
+    }
+
+    private static void prependTimeline(JSONObject o, String stage, String text, long ts) {
+        try {
+            JSONArray old = o.optJSONArray("timeline");
+            JSONArray tl = new JSONArray();
+            tl.put(makeTimelineNode(stage, text, ts));
+            if (old != null) {
+                for (int i = 0; i < old.length() && tl.length() < MAX_TIMELINE; i++) {
+                    JSONObject item = old.optJSONObject(i);
+                    if (item != null) tl.put(item);
+                }
+            }
+            o.put("timeline", tl);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean prependTimelineIfNew(JSONObject o, String stage, String text, long now) {
+        JSONArray old = o.optJSONArray("timeline");
+        if (old != null && old.length() > 0) {
+            for (int i = 0; i < Math.min(old.length(), 6); i++) {
+                JSONObject item = old.optJSONObject(i);
+                if (item == null) continue;
+                if (stage.equals(item.optString("stage"))
+                        && text.equals(item.optString("text"))
+                        && (now - item.optLong("ts", 0) < DEDUPE_SAME_EVENT_MS)) {
+                    return false;
+                }
+            }
+        }
+        prependTimeline(o, stage, text, now);
+        return true;
+    }
+
+    // ---------------------------------------------------------------- 内部工具
+
     private static String joinCodes(JSONObject o) {
-        org.json.JSONArray cs = o.optJSONArray("codes");
+        JSONArray cs = o.optJSONArray("codes");
         if (cs != null && cs.length() > 0) {
-            java.util.List<String> v = new java.util.ArrayList<>();
+            List<String> v = new ArrayList<>();
             for (int i = 0; i < cs.length(); i++) v.add(cs.optString(i, ""));
             return join(v);
         }
         return o.optString("code", "");
     }
 
-    private static String join(java.util.List<String> v) {
+    private static String join(List<String> v) {
         if (v == null || v.isEmpty()) return "";
         StringBuilder sb = new StringBuilder();
         for (String s : v) {
@@ -296,12 +696,10 @@ final class ParcelStore {
         return sb.toString();
     }
 
-    /** 超上限时：先删最老的已取，再删最老的待取 —— 待取永远比已取优先保留。 */
     private static JSONArray trim(JSONArray arr) {
         if (arr.length() <= CAP) return arr;
         JSONArray keep = new JSONArray();
         int over = arr.length() - CAP;
-        // 第一轮：删已取（从最老的开始）
         for (int i = arr.length() - 1; i >= 0 && over > 0; i--) {
             JSONObject o = arr.optJSONObject(i);
             if (o != null && o.optBoolean("done", false)) {
@@ -309,7 +707,6 @@ final class ParcelStore {
                 over--;
             }
         }
-        // 还不够就删最老的待取（从末尾，也就是最老的）
         while (arr.length() > CAP) arr.remove(arr.length() - 1);
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i);

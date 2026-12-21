@@ -134,11 +134,11 @@
       '--sky-2': mix(bg, '#ffffff', dark ? 0.05 : 0.55),
       '--bg-grad':
         'radial-gradient(760px 460px at 84% 4%, ' +
-          rgba(ac, dark ? 0.12 : 0.09) + ', transparent 72%),' +
+          rgba(ac, dark ? 0.12 : 0.08) + ', transparent 72%),' +
         'radial-gradient(860px 560px at 36% 110%, ' +
-          rgba(ac, dark ? 0.07 : 0.06) + ', transparent 68%),' +
-        'linear-gradient(180deg, ' + mix(bg, '#ffffff', dark ? 0.03 : 0.65) + ' 0%, ' +
-          bg + ' 54%, ' + mix(bg, '#ffffff', dark ? 0.01 : 0.28) + ' 100%)',
+          rgba(ac, dark ? 0.07 : 0.05) + ', transparent 68%),' +
+        'linear-gradient(180deg, ' + bg + ' 0%, ' +
+          bg + ' 60%, ' + mix(bg, '#ffffff', dark ? 0.01 : 0.22) + ' 100%)',
 
       '--card': card,
       // .card 的底色读的是这一份（96% 不透明），不是 --card。
@@ -288,10 +288,12 @@
         styleEl.textContent = 'html[data-skin]{' + radiusCss(p) + '}';
         h.setAttribute('data-skin', 'custom');
       }
+      if (typeof window.syncSystemBars === 'function') window.syncSystemBars();
       return;
     }
     styleEl.textContent = buildCss(p);
     h.setAttribute('data-skin', p.id || 'custom');
+    if (typeof window.syncSystemBars === 'function') window.syncSystemBars();
   }
 
   /* ============ 四之二、极客层：用户自己写 CSS ============

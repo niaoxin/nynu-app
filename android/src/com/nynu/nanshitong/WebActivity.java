@@ -2233,6 +2233,17 @@ public class WebActivity extends Activity {
         //    ⚠️ 判据 `check_webview_fit` [11b] 只咬「有个站点返回 false」，
         //    加这一条不会让它变绿得更假 —— 它是**真的**多了一个站点。
         if (u.contains("chaoxing.com")) return false;
+        // 快递查询页与百度移动搜索一律走手机版 UA，避免弹出电脑版布局
+        if (u.contains("m.baidu.com") || u.contains("www.baidu.com/s?")
+                || u.contains("kuaidi.com") || u.contains("ickd.cn")
+                || u.contains("kuaidi100.com") || u.contains("sf-express.com")
+                || u.contains("yto.net.cn") || u.contains("ytoexpress.com")
+                || u.contains("sto.cn") || u.contains("zto.com")
+                || u.contains("yundaex.com") || u.contains("jtexpress.cn")
+                || u.contains("jdl.com") || u.contains("ems.com.cn")
+                || u.contains("chinapost.com.cn") || u.contains("deppon.com")) {
+            return false;
+        }
         // 统一支付平台（缴费 / 电费充值）：手机版是新的，电脑版是老的
                 // 学校自己做的那些 H5（学工 ydxg、第二课堂 dektydd、签到管家 qdgj、
         // 电子签章 dzqz）：它们**按 UA 分设备**，给电脑版 UA 就进桌面路由。

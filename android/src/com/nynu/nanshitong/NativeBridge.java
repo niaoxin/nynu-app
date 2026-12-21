@@ -580,19 +580,165 @@ public class NativeBridge {
      */
     @JavascriptInterface
     public String parcelAdd(String text) {
-        if (text == null || text.trim().length() < 4) return "太短了，不像一条取件通知";
+        if (text == null || text.trim().length() < 4) return "太短了，不像一条快递通知";
         try {
-            ParcelParse.Hit h = ParcelParse.parse(text);
-            if (h == null) {
-                if (!ParcelParse.isParcelNotice(text)) return "没认出取件码，也不像是取件通知";
-                ParcelStore.addPending(web.getContext(), ParcelParse.brandOfText(text),
-                        ParcelParse.siteOfText(text), text);
-                return "";
+            ParcelParse.Event ev = ParcelParse.parseEvent(text);
+            if (ev == null) {
+                return "没认出取件码或物流状态，请检查是否包含快递关键词";
             }
-            ParcelStore.add(web.getContext(), h, "manual", text);
+            ParcelStore.addEvent(web.getContext(), ev, "manual", text);
+            MainActivity.notifyParcelUpdated();
             return "";
         } catch (Throwable t) {
             return "没存上";
+        }
+    }
+
+    /** 手动调整包裹状态（collected / transit / delivering / ready / signed / picked）。 */
+    @JavascriptInterface
+    public boolean parcelStage(String id, String stage) {
+        try {
+            boolean ok = ParcelStore.setStage(web.getContext(), id, stage);
+            if (ok) MainActivity.notifyParcelUpdated();
+            return ok;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 自动识别快递公司、加入本地跟踪列表，并在后台静默查进度（不跳转网页）。 */
+    @JavascriptInterface
+    public String parcelQuery(String rawNo, String brandHint) {
+        org.json.JSONObject res = new org.json.JSONObject();
+        try {
+            String clean = ParcelParse.cleanTrackNo(rawNo);
+            if (clean.isEmpty()) {
+                res.put("ok", false);
+                res.put("err", "单号格式不正确（需 6–30 位字母或数字，不能是手机号）");
+                return res.toString();
+            }
+            ParcelParse.Carrier carrier = ParcelParse.detectCarrier(clean);
+            org.json.JSONObject item = ParcelStore.addQuery(web.getContext(), clean, brandHint);
+            if (item == null) {
+                res.put("ok", false);
+                res.put("err", "保存单号失败");
+                return res.toString();
+            }
+            String id = item.optString("id", "");
+            String com = item.optString("carrierCode", carrier.code);
+            res.put("ok", true);
+            res.put("id", id);
+            res.put("trackNo", clean);
+            res.put("brand", item.optString("brand", carrier.name));
+            res.put("carrier", com);
+            res.put("fetching", true);
+            MainActivity.notifyParcelUpdated();
+            // 后台静默拉取最新物流轨迹并自动刷新卡片
+            ParcelTracker.queryAsync(web.getContext(), id, clean, com);
+            return res.toString();
+        } catch (Throwable t) {
+            return "{\"ok\":false,\"err\":\"查询失败\"}";
+        }
+    }
+
+    /** 后台静默刷新单条包裹的最新物流进度（不跳转网页）。 */
+    @JavascriptInterface
+    public boolean parcelRefresh(String id) {
+        try {
+            if (id == null || id.isEmpty()) return false;
+            org.json.JSONArray arr = ParcelStore.list(web.getContext());
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o == null || !id.equals(o.optString("id"))) continue;
+                String trackNo = o.optString("trackNo", "");
+                if (trackNo.isEmpty()) return false;
+                ParcelTracker.queryAsync(web.getContext(), id, trackNo, o.optString("carrierCode", "auto"));
+                return true;
+            }
+            return false;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 后台静默刷新所有带单号且未完结的包裹，返回加入队列的条数。 */
+    @JavascriptInterface
+    public int parcelRefreshAll() {
+        try {
+            return ParcelTracker.refreshAllAsync(web.getContext());
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /**
+     * 自动复制单号并打开轻便手机端直达查询页：
+     *   - 默认：快递网手机端 m.kuaidi.com（和快递100一样直接出轨迹结果，支持自动识别）
+     *   - 当 carrierCode 以 "baidu" 传入时：打开百度手机端搜索卡片（m.baidu.com）
+     */
+    @JavascriptInterface
+    public boolean parcelOpenTrack(String rawNo, String carrierCode) {
+        try {
+            String clean = ParcelParse.cleanTrackNo(rawNo);
+            if (clean.isEmpty()) return false;
+            String com = (carrierCode == null || carrierCode.trim().isEmpty())
+                    ? ParcelParse.detectCarrier(clean).code : carrierCode.trim();
+            if (!com.matches("^[a-z0-9_]{2,32}$")) com = "auto";
+            // 自动复制单号到剪贴板，方便随时粘贴
+            try {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                        web.getContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("trackingNo", clean));
+                }
+            } catch (Throwable ignored) {
+            }
+            String brand = carrierNameOf(com, clean);
+            String url = buildTrackUrl(clean, brand, com);
+            String title = "baidu".equals(com) ? "百度查件" : (brand.isEmpty() ? "物流查询" : (brand + "查件"));
+            Intent it = new Intent(web.getContext(), WebActivity.class);
+            it.putExtra(WebActivity.EXTRA_URL, url);
+            it.putExtra(WebActivity.EXTRA_TITLE, title);
+            it.putExtra(WebActivity.EXTRA_WARN, false);
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            web.getContext().startActivity(it);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static String carrierNameOf(String com, String cleanNo) {
+        if ("shunfeng".equals(com)) return "顺丰";
+        if ("jd".equals(com)) return "京东";
+        if ("yuantong".equals(com)) return "圆通";
+        if ("jtexpress".equals(com)) return "极兔";
+        if ("shentong".equals(com)) return "申通";
+        if ("zhongtong".equals(com)) return "中通";
+        if ("yunda".equals(com)) return "韵达";
+        if ("debangkuaidi".equals(com)) return "德邦";
+        if ("huitongkuaidi".equals(com)) return "百世";
+        if ("ems".equals(com)) return "邮政EMS";
+        ParcelParse.Carrier c = ParcelParse.detectCarrier(cleanNo);
+        return (c != null && !"快递".equals(c.name)) ? c.name : "";
+    }
+
+    private static String buildTrackUrl(String cleanNo, String brand, String com) {
+        if ("baidu".equals(com)) {
+            String b = (brand == null) ? "" : brand.trim();
+            if ("快递".equals(b) || "自动识别".equals(b)) b = "";
+            String q = b.isEmpty() ? cleanNo : (b + " " + cleanNo);
+            try {
+                return "https://m.baidu.com/s?word=" + java.net.URLEncoder.encode(q, "UTF-8");
+            } catch (Throwable t) {
+                return "https://m.baidu.com/s?word=" + cleanNo;
+            }
+        }
+        try {
+            return "https://m.kuaidi.com/queryresults.html?nu="
+                    + java.net.URLEncoder.encode(cleanNo, "UTF-8");
+        } catch (Throwable t) {
+            return "https://m.kuaidi.com/queryresults.html?nu=" + cleanNo;
         }
     }
 
@@ -1432,7 +1578,6 @@ public class NativeBridge {
             final android.content.Context c = web.getContext();
             if (!(c instanceof MainActivity)) return;
             final MainActivity a = (MainActivity) c;
-            // 这个回调在 JavaBridge 线程上，碰 Window 必须回 UI 线程。
             a.runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
@@ -1440,8 +1585,23 @@ public class NativeBridge {
                 }
             });
         } catch (Throwable t) {
-            // 栏的颜色不对不影响任何功能，别把异常抛回网页 —— 那会让
-            // applyTheme 半路断掉，后面的按钮文案/图标就不更新了。
+        }
+    }
+
+    /** 让系统状态栏与底部导航栏精确跟随当前主题的 --bg / --card 颜色。 */
+    @JavascriptInterface
+    public void barsColors(final String statusHex, final String navHex, final boolean isDark) {
+        try {
+            final android.content.Context c = web.getContext();
+            if (!(c instanceof MainActivity)) return;
+            final MainActivity a = (MainActivity) c;
+            a.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    a.setBarColors(statusHex, navHex, isDark);
+                }
+            });
+        } catch (Throwable t) {
         }
     }
 

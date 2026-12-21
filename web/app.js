@@ -79,6 +79,9 @@ const KEY = {
      🔴 必须落盘：不落盘的话，收件箱 5 分钟缓存一过期、或者重启一次，
         那条刚被捡回来的作业就消失了 —— 用户看到的还是「消息里有、作业里没有」。 */
   cxMailTodo: 'zt.cxmtodo',
+  /* 已经点过「收起」的收件箱任务墓碑表：{ 归一化标题: 收起秒 }。
+     避免下次刷新收件箱时，cxMailHarvest 又把同一条旧消息重新捡回待办。 */
+  cxMailDrop: 'zt.cxmdrop',
   /* 「哪些消息我已经看过了」（2026-11-17）。
      用户原话：「学习通的消息一直有红点，不知道哪来的，也没有提示」。
 
@@ -217,8 +220,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.33';
-const APP_CODE = 34;
+const APP_VERSION = '0.1.47';
+const APP_CODE = 48;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -697,7 +700,39 @@ function applyTheme() {
   if (window.NativeApi && typeof NativeApi.barsTheme === 'function') {
     NativeApi.barsTheme(pref);
   }
+  syncSystemBars();
 }
+
+function cssColorToHex(raw) {
+  const s = String(raw || '').trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toLowerCase();
+  const m3 = s.match(/^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/);
+  if (m3) return ('#' + m3[1] + m3[1] + m3[2] + m3[2] + m3[3] + m3[3]).toLowerCase();
+  const m = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (m) {
+    const h = (n) => Math.max(0, Math.min(255, Number(n) || 0)).toString(16).padStart(2, '0');
+    return '#' + h(m[1]) + h(m[2]) + h(m[3]);
+  }
+  return '';
+}
+
+function syncSystemBars() {
+  try {
+    const cs = getComputedStyle(document.documentElement);
+    const bg = cssColorToHex(cs.getPropertyValue('--bg'));
+    const card = cssColorToHex(cs.getPropertyValue('--card')) || bg;
+    if (!bg) return;
+    const dark = document.documentElement.dataset.theme === 'dark'
+      || (!document.documentElement.dataset.theme && sysDark());
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+      m.setAttribute('content', bg);
+    });
+    if (window.Android && typeof window.Android.barsColors === 'function') {
+      window.Android.barsColors(bg, card, !!dark);
+    }
+  } catch (e) {}
+}
+window.syncSystemBars = syncSystemBars;
 
 // 紧跟着就执行：这一行必须在任何绘制之前，否则首屏仍是浅色。
 applyTheme();
@@ -2799,14 +2834,10 @@ let CUR_PAGE = 'schedule';
    240ms 时这叫「利落」，360ms 就开始像「卡住了」—— 尾巴太长比短动作更伤。
    这条 (.4,.5,.25,1) 半程 86%、四分之三处 98%，摊到 320ms 上每一段都还在动。
    ⚠️ 再往上（600ms 以上）就会明显「黏手」，那要同时换曲线，不能只调数字。 */
-const PG_MS = 320;
-/* 底部五个 tab 之间：**整幅左右切**，比进出一层更快。
-   同一个屏幕位置换内容，人眼对「慢」的容忍度远低于隔一层进出 ——
-   iOS 的 tabbar 换页、微信的切换都在 200~260ms 之间。
-   🔴 240 是量出来的下限：再短（≤180）整幅平移就成了「闪一下」，
-      眼睛还没跟上就结束了；子页的 320 放到 tab 上会显得拖沓。
-   🔴 只在「左右平级的 tab」上用，子页仍然走下面那套 26% 让位。 */
-const PG_TAB_MS = 240;
+const PG_MS = 220;
+const PG_TAB_MS = 210;
+const PG_ZOOM_ORIGINS = {};
+let pgLastZoomOrigin = '50% 40%';
 /* 起步不拖、尾巴不黏。
    量过几组：内置 ease-out 走完一半时间才到 60%；(.32,.72,0,1) 那种强曲线
    一半时间已经到 96%，最后四分之一的时间只挪几个像素，看着像「蹭着停下」。
@@ -2948,6 +2979,9 @@ function pgRestore(el) {
   // 留下简写写进去的初始值，那一页下次进来就不是「什么都没设」的状态了。
   el.style.background = '';
   el.style.willChange = '';
+  el.style.transformOrigin = '';
+  el.style.opacity = '';
+  el.style.willChange = '';
   el.style.boxShadow = '';
 }
 
@@ -2986,6 +3020,7 @@ function pgDirection(prev, name) {
   if (SUB_PARENT[prev]) return 'pop';       // 退回上一层
   const a = TABS.indexOf(prev), b = TABS.indexOf(name);
   if (a < 0 || b < 0) return '';
+  // 点右边的 tab（b > a）→ 新页从右侧进来（整体左推）；点左边的 tab（b < a）→ 新页从左侧进来（整体右推）
   return b > a ? 'left' : 'right';
 }
 
@@ -3010,8 +3045,8 @@ function pgTabSlide(prevEl, nextEl, dir, name) {
   pgLayer(top, 6, sign > 0 ? 'left' : 'right');
   pgLayer(bot, 5, false);
 
-  const kTop = ['translateX(' + (sign * 100) + '%)', 'none'];
-  const kBot = ['none', 'translateX(' + (sign * -100) + '%)'];
+  const kTop = ['translate3d(' + (sign * 100) + '%,0,0)', 'translate3d(0,0,0)'];
+  const kBot = ['translate3d(0,0,0)', 'translate3d(' + (sign * -100) + '%,0,0)'];
   pgRunPair(top, bot, kTop, kBot, PG_TAB_MS, name);
 }
 
@@ -3028,6 +3063,8 @@ function pgTabSlide(prevEl, nextEl, dir, name) {
  */
 function pgRunPair(top, bot, kTop, kBot, ms, name) {
   const opt = { duration: ms, easing: PG_EASE };
+  top.style.willChange = 'transform';
+  bot.style.willChange = 'transform';
   let a1, a2;
   try {
     a1 = top.animate([{ transform: kTop[0] }, { transform: kTop[1] }], opt);
@@ -3057,51 +3094,92 @@ function pgRunPair(top, bot, kTop, kBot, ms, name) {
   run.timer = setTimeout(done, ms + 150);
 }
 
+function pgZoomPair(top, bot, isPush, origin, name) {
+  top.style.transformOrigin = origin || '50% 40%';
+  top.style.willChange = 'transform, opacity';
+  const kf = isPush
+    ? [{ transform: 'scale(.84)', opacity: .35 }, { transform: 'scale(1)', opacity: 1 }]
+    : [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.84)', opacity: 0 }];
+  const opt = {
+    duration: isPush ? PG_MS : 190,
+    easing: isPush ? 'cubic-bezier(.22, .9, .3, 1)' : 'cubic-bezier(.32, 0, .67, 0)',
+    fill: 'forwards',
+  };
+  let a1;
+  try {
+    a1 = top.animate(kf, opt);
+  } catch (e) {
+    pgRestore(top); pgRestore(bot);
+    pgOnly(name);
+    return;
+  }
+  const run = { a1: a1, a2: null, top: top, bot: bot, timer: 0 };
+  pgRun = run;
+  const done = () => {
+    if (pgRun !== run) return;
+    pgRun = null;
+    clearTimeout(run.timer);
+    pgRestore(top);
+    pgRestore(bot);
+    pgOnly(name);
+  };
+  if (a1.finished) a1.finished.then(done, () => {});
+  else a1.onfinish = done;
+  run.timer = setTimeout(done, opt.duration + 120);
+}
+
 function pgMotion(prev, name) {
-  // 底栏拖完那一下是我们自己弹过去的（见 trkEnd）：页面已经停在落脚那一格上，
-  // 这里再按「点了一下 tab」重播一遍 240ms 的滑动，就会看到画面先闪回右边再滑进来。
   if (TRK.skip) { TRK.skip = ''; return; }
   const dir = pgDirection(prev, name);
   if (!dir) return;
   const prevEl = $('page-' + prev);
   const nextEl = $('page-' + name);
   if (!prevEl || !nextEl) return;
-  if (typeof nextEl.animate !== 'function') return;  // 老 WebView：不动，页面照常切
-  // 系统里开了「减少动效」⇒ 一点**位移**都不做，但留一次 120ms 的淡入。
-  //
-  // 🔴 2026-11-18 用户：「我让你做的动效现在我也不知道你做哪去了，哪都看不出来
-  //    区别」。在模拟器上逐帧量过，换页是真的在动（translateX 393px → 0，
-  //    约 300ms）。那他那边看着像没动，就只剩两种可能：系统把动画关了，
-  //    或者那几套动效在他常看的页面上根本没触发。前者太常见了（很多人的
-  //    「动画程序时长」调成 0 就是为了手机快点），而原来的降级是**一点反应
-  //    都没有**，看起来就是「没做」。淡入不属于「会让人晕的位移」，
-  //    这也是 iOS / Material 在 reduce 之下的通行做法。
-  if (pgQuiet()) {
-    try {
-      nextEl.animate([{ opacity: .82 }, { opacity: 1 }],
-                     { duration: 120, easing: 'ease-out' });
-    } catch (e) { /* 老 WebView：不动就是不动，页面照常切 */ }
-    return;
-  }
+  if (typeof nextEl.animate !== 'function') return;
+  if (pgQuiet()) return;
+
+  // 底部 tab 左右切换
   if (dir === 'left' || dir === 'right') {
     pgTabSlide(prevEl, nextEl, dir, name);
     return;
   }
 
-  // 谁在上面：进是「新的」压旧的；退是「要走的那页」还压在上面往外滑。
-  const top = (dir === 'push') ? nextEl : prevEl;
-  const bot = (dir === 'push') ? prevEl : nextEl;
-
-  const under = 'translateX(' + (-PG_UNDER * 100) + '%)';
-  const kTop = (dir === 'push')
-    ? ['translateX(100%)', 'none']
-    : ['none', 'translateX(100%)'];
-  const kBot = (dir === 'push') ? ['none', under] : [under, 'none'];
-
-  pgLayer(top, 6, 'left');
-  pgLayer(bot, 5, false);
-  pgRunPair(top, bot, kTop, kBot, PG_MS, name);
+  // 功能页按钮 → 独立二级页：进入放大 / 返回缩小
+  const campusSubPush = (dir === 'push' && prev === 'campus' && SUB_PARENT[name] === 'campus');
+  const campusSubPop = (dir === 'pop' && name === 'campus' && SUB_PARENT[prev] === 'campus');
+  if (campusSubPush) {
+    const origin = pgLastZoomOrigin || '50% 40%';
+    PG_ZOOM_ORIGINS[name] = origin;
+    pgLayer(nextEl, 6, false);
+    pgLayer(prevEl, 5, false);
+    pgZoomPair(nextEl, prevEl, true, origin, name);
+    return;
+  }
+  if (campusSubPop) {
+    const origin = PG_ZOOM_ORIGINS[prev] || '50% 40%';
+    pgLayer(prevEl, 6, false);
+    pgLayer(nextEl, 5, false);
+    pgZoomPair(prevEl, nextEl, false, origin, name);
+    return;
+  }
 }
+
+(function bindCampusZoomOrigins() {
+  const box = $('nstBigList');
+  if (!box) return;
+  const record = (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('.nst-bigbtn') : null;
+    if (!btn) return;
+    const r = btn.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      const cx = Math.round(r.left + r.width / 2);
+      const cy = Math.round(r.top + r.height / 2);
+      pgLastZoomOrigin = cx + 'px ' + cy + 'px';
+    }
+  };
+  box.addEventListener('pointerdown', record, { passive: true });
+  box.addEventListener('click', record, true);
+})();
 
 /* ---------------- 底栏拖动：内容跟着一起走（2026-12-02） ----------------
  *
@@ -3646,10 +3724,8 @@ function switchTab(name) {
     paintMiniWallets();
     renderWater();
   }
-  // 取快递（二级页，0.55.0）：纯本地数据，读一次就有，不打任何服务器。
-  // 每次进来都重读 —— 通知可能就在刚才那几分钟里到的。
   if (name === 'parcel') {
-    const psc = $('page-parcel') && $('page-parcel').querySelector('.scroll');
+    const psc = $('pcScroll');
     if (psc) psc.scrollTop = 0;
     pcLoad();
   }
@@ -4019,13 +4095,9 @@ document.querySelectorAll('.tab').forEach((b) => {
  *     按压缩放，两个 transform 会互相覆盖；而量位置的判据也不会被这条晃到。
  */
 function pgEnterIn(el) {
-  if (!el || pgQuiet()) return;
-  el.classList.remove('pg-enter');
-  // 同一页连着进两次（点两次同一个 tab）时，不强制重排的话 class 加了也不重播。
-  void el.offsetWidth;
-  el.classList.add('pg-enter');
-  clearTimeout(pgEnterIn.t);
-  pgEnterIn.t = setTimeout(() => el.classList.remove('pg-enter'), 560);
+  // 关闭进页条目淡入动画，保持直接显示
+  if (el) el.classList.remove('pg-enter');
+  return;
 }
 
 /** 立刻收掉进页淡入 —— 这一页马上要整块重画时用（2026-12-02）。
@@ -14831,10 +14903,7 @@ function autoRepaint() {
   if (NATIVE && !autoApi()) { b.hidden = true; return; }
   b.hidden = false;
   const a = CFG.auto || {};
-  // 🔴 含 `kickOn`（2026-12-01）：默认配置是「打开时补做」开着、两个定时开关关着。
-  //    只判 cxOn/wtOn 的话，入口写着「后台·关」，可实际上每次打开 App 都会跑 ——
-  //    用户看到的就是「明明关着它还在动」。
-  const on = !!(a.cxOn || a.wtOn || a.kickOn);
+  const on = !!(a.cxOn || a.kickOn);
   // 2026-11-28：字露出来了，所以「是什么 + 开没开」要一次说清 ——
   // 只写「后台」看不出状态，只写「已开启」又看不出这颗管什么。
   v.textContent = on ? '后台·开' : '后台·关';
@@ -15085,6 +15154,25 @@ function cxEvRow(it, tag) {
  */
 const CX_MAIL_TODO_MAX = 40;      // 存根上限。再多就不是「漏了一条」了
 const CX_MAIL_TODO_KEEP = 21 * 86400;   // 三周还没进作业列表 ⇒ 它大概真不是作业
+const CX_MAIL_DROP_KEEP = 60 * 86400;   // 收起墓碑保留 60 天，长于存根生命周期
+const CX_MAIL_DROP_MAX = 150;
+
+function cxMailDropMap() {
+  const v = store.get(KEY.cxMailDrop, null);
+  return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+}
+
+function cxMailDropSave(m) {
+  const now = Math.floor(Date.now() / 1000);
+  const entries = Object.keys(m || {})
+    .map((k) => [k, Number(m[k]) || now])
+    .filter((pair) => (now - pair[1]) <= CX_MAIL_DROP_KEEP);
+  entries.sort((a, b) => b[1] - a[1]);
+  const out = {};
+  entries.slice(0, CX_MAIL_DROP_MAX).forEach((pair) => { out[pair[0]] = pair[1]; });
+  if (!Object.keys(out).length) { store.del(KEY.cxMailDrop); return; }
+  store.set(KEY.cxMailDrop, out);
+}
 
 /** 标题归一化：只用来比「是不是同一条」。学习通那两边写法常常差几个符号。 */
 function cxTitleKey(s) {
@@ -15127,11 +15215,14 @@ function cxMailTodoSave(rows) {
 /** 从当前这批消息里捡作业/考试，和存根合并。返回合并后的存根。 */
 function cxMailHarvest() {
   const list = Array.isArray(CX.mail.list) ? CX.mail.list : [];
+  const dropped = cxMailDropMap();
   const old = cxMailTodoLoad();
   const took = {};                 // 归一化标题 → 存根（本次结果）
   old.forEach((r) => {
     if (!r || !r.t) return;
-    took[cxTitleKey(r.t)] = r;
+    const ok = cxTitleKey(r.t);
+    if (!ok || dropped[ok]) return;   // 已收起过的不保留
+    took[ok] = r;
   });
   list.forEach((it) => {
     if (!it) return;
@@ -15141,7 +15232,7 @@ function cxMailHarvest() {
     const title = String(it.t || '').replace(/\s+/g, ' ').trim();
     if (!title) return;
     const key = cxTitleKey(title);
-    if (!key || took[key]) return;      // 已经有了（先到先得，旧的保留）
+    if (!key || took[key] || dropped[key]) return;   // 已存在或已收起过，绝不再捡回
     took[key] = { k: k, t: title.slice(0, 80), u: u,
                   at: Number(it.at) || Math.floor(Date.now() / 1000) };
   });
@@ -15158,6 +15249,7 @@ function cxMailHarvest() {
 function cxMailTodoItems() {
   const rows = cxMailTodoLoad();
   if (!rows.length) return [];
+  const dropped = cxMailDropMap();
   const d = CX.data;
   const have = {};
   ((d && Array.isArray(d.items)) ? d.items : []).forEach((it) => {
@@ -15171,7 +15263,8 @@ function cxMailTodoItems() {
   const out = [];
   rows.forEach((r) => {
     if (!r || !r.t) return;
-    if (have[cxTitleKey(r.t)]) return;        // 作业列表里已经有了 ⇒ 以那份为准
+    const tk = cxTitleKey(r.t);
+    if (!tk || dropped[tk] || have[tk]) return;   // 已收起过或作业列表里已经有了
     const it = {
       kind: r.k || 'work', kindName: '消息',
       title: r.t, course: '消息', status: '',
@@ -15193,10 +15286,13 @@ function cxWithMailTodo(list) {
   return arr.concat(extra);
 }
 
-/** 从存根里删掉一条（按标题）。收件箱里捡回来的那条「处理完了」就这样退场。 */
+/** 从存根里删掉一条（按标题），同时写入墓碑表防止收件箱刷新时再次捡回。 */
 function cxMailTodoDrop(title) {
   const key = cxTitleKey(title);
   if (!key) return;
+  const dropped = cxMailDropMap();
+  dropped[key] = Math.floor(Date.now() / 1000);
+  cxMailDropSave(dropped);
   const old = cxMailTodoLoad();
   const rows = old.filter((r) => cxTitleKey(r && r.t) !== key);
   if (rows.length !== old.length) cxMailTodoSave(rows);
@@ -17874,6 +17970,49 @@ if ($('cpMoreToggle')) $('cpMoreToggle').addEventListener('click', () => { switc
    但**页面上不再给按钮**：取件码本机列表里已经有了，而菜鸟那条深链在现行
    版本上没注册，点过去只会掉进一个要淘宝登录态的空白页。 */
 const PC_ENTRIES = ['pdd_code', 'cn_code'];
+const PC_STAGE_META = {
+  tracking:   { label: '查询中', step: 0 },
+  collected:  { label: '揽收',   step: 1 },
+  transit:    { label: '运输中', step: 2 },
+  delivering: { label: '派件中', step: 3 },
+  ready:      { label: '待取件', step: 3 },
+  signed:     { label: '已签收', step: 4 },
+  picked:     { label: '已签收', step: 4 },
+};
+const PC_STEP_LABELS = ['揽收', '运输', '派件', '签收'];
+let pcTab = 'all';
+const pcOpenIds = new Set();
+let pcSwipedId = '';
+
+function pcStageOf(x) {
+  const s = (x && x.stage) || '';
+  if (PC_STAGE_META[s]) return s;
+  return (x && x.done) ? 'picked' : 'ready';
+}
+
+function pcIsDoneStage(st) {
+  return st === 'signed' || st === 'picked';
+}
+
+function pcDetectCarrier(raw) {
+  const no = String(raw || '').trim().toUpperCase().replace(/[\s\-]/g, '');
+  if (!no) return { code: 'auto', name: '' };
+  if (no.startsWith('SF')) return { code: 'shunfeng', name: '顺丰' };
+  if (no.startsWith('JD')) return { code: 'jd', name: '京东' };
+  if (no.startsWith('YT')) return { code: 'yuantong', name: '圆通' };
+  if (no.startsWith('JT')) return { code: 'jtexpress', name: '极兔' };
+  if (no.startsWith('STO')) return { code: 'shentong', name: '申通' };
+  if (no.startsWith('ZTO')) return { code: 'zhongtong', name: '中通' };
+  if (no.startsWith('YD')) return { code: 'yunda', name: '韵达' };
+  if (no.startsWith('DPK') || no.startsWith('DP')) return { code: 'debangkuaidi', name: '德邦' };
+  if (no.startsWith('BSHT') || no.startsWith('HTKY')) return { code: 'huitongkuaidi', name: '百世' };
+  if (/^E[A-Z]\d{9}[A-Z]{2}$/.test(no)) return { code: 'ems', name: '邮政EMS' };
+  if (/^(73|75|78)\d{12}$/.test(no)) return { code: 'zhongtong', name: '中通' };
+  if (/^77\d{13}$/.test(no)) return { code: 'shentong', name: '申通' };
+  if (/^(43|46)\d{13}$/.test(no)) return { code: 'yunda', name: '韵达' };
+  if (/^(10|11)\d{11}$/.test(no)) return { code: 'ems', name: '邮政' };
+  return { code: 'auto', name: '自动识别' };
+}
 
 function pcAvail() {
   return !!(window.Android && typeof Android.parcelList === 'function');
@@ -17890,21 +18029,26 @@ function pcRead() {
 }
 
 function pcPending() {
-  return pcRead().filter((x) => !x.done);
+  return pcRead().filter((x) => pcStageOf(x) === 'ready');
 }
 
-/** 功能页那一行右边的字。没有待取就不写「0 件」。 */
 function pcBrief() {
   const el = $('pcBrief');
   if (!el) return;
-  // 🔴 不写「新版 App 才有」：iOS / 鸿蒙读不到别的 App 的通知，升到哪个版本
-  //    都没有。对着那些用户说「装最新的」是把人往一个不存在的东西上推。
   if (!pcAvail()) { el.textContent = '这个版本没有'; return; }
-  const n = pcPending().length;
-  el.textContent = n > 0 ? ('待取 ' + n + ' 件') : '收件码会自己进来';
+  const items = pcRead();
+  let nReady = 0, nTrans = 0;
+  items.forEach((x) => {
+    const st = pcStageOf(x);
+    if (st === 'ready') nReady++;
+    else if (!pcIsDoneStage(st)) nTrans++;
+  });
+  const parts = [];
+  if (nReady > 0) parts.push('待取 ' + nReady + ' 件');
+  if (nTrans > 0) parts.push('在途 ' + nTrans + ' 件');
+  el.textContent = parts.length ? parts.join(' · ') : '实时收录进度与取件码';
 }
 
-/** 时间：今天只显示时分，往前加月日。别写「3 天前」—— 取件有期限，要看得见具体日期。 */
 function pcWhen(ts) {
   if (!ts) return '';
   const d = new Date(ts);
@@ -17922,108 +18066,384 @@ function pcEsc(s) {
     .replace(/"/g, '&quot;');
 }
 
+function pcStepsHtml(stage) {
+  const meta = PC_STAGE_META[stage] || PC_STAGE_META.tracking;
+  const step = meta.step;
+  const isAllDone = pcIsDoneStage(stage);
+  return '<div class="pci-steps">' + PC_STEP_LABELS.map((lbl, idx) => {
+    const n = idx + 1;
+    let cls = '';
+    if (isAllDone) cls = 'done';
+    else if (n < step) cls = 'pass';
+    else if (n === step) cls = 'cur';
+    return '<div class="pc-st ' + cls + '"><span class="pc-dot"></span><span class="pc-lbl">' + lbl + '</span></div>';
+  }).join('') + '</div>';
+}
+
+function pcOpenTrack(no, carrier) {
+  if (!no) return;
+  const c = pcDetectCarrier(no);
+  const label = (c && c.name && c.name !== '自动识别') ? c.name : '';
+  const isBaidu = carrier === 'baidu';
+  if (window.Android && typeof Android.parcelOpenTrack === 'function') {
+    toast('已复制单号' + (isBaidu ? '，正在打开百度手机端' : ''));
+    if (!Android.parcelOpenTrack(no, carrier || 'auto')) toast('打不开物流查询页');
+    return;
+  }
+  const url = isBaidu
+    ? ('https://m.baidu.com/s?word=' + encodeURIComponent((label ? label + ' ' : '') + no))
+    : ('https://m.kuaidi.com/queryresults.html?nu=' + encodeURIComponent(no));
+  if (typeof hvClip === 'function') hvClip(no, () => toast('已复制单号'), () => {});
+  if (window.Android && typeof Android.openWeb === 'function') {
+    Android.openWeb(url, isBaidu ? '百度查件' : '物流查询');
+  } else {
+    window.open(url, '_blank');
+  }
+}
+
 function pcLoad() {
-  const todo = $('pcTodo');
-  const done = $('pcDone');
-  if (!todo || !done) return;
+  const box = $('pcList');
+  if (!box) return;
 
   if (!pcAvail()) {
-    $('pcPerm').hidden = true;
-    todo.innerHTML = '<div class="card pcempty">这个版本看不了取件码。<br>' +
-      '它要能读完系统通知，有的系统不给应用这个权限。</div>';
-    done.innerHTML = '';
+    if ($('pcPerm')) $('pcPerm').hidden = true;
+    if ($('pcLive')) $('pcLive').hidden = true;
+    box.innerHTML = '<div class="card pcempty">这个版本看不了快递进度。<br>需要能读系统通知的安卓客户端。</div>';
     return;
   }
 
-  // 通知使用权没开 ⇒ 一条都收不到。必须显眼地说，否则用户以为是功能坏了。
   let on = false;
   try { on = !!Android.parcelNotifOn(); } catch (e) { on = false; }
-  $('pcPerm').hidden = on;
+  if ($('pcPerm')) $('pcPerm').hidden = on;
+  if ($('pcLive')) $('pcLive').hidden = !on;
 
   const items = pcRead().slice().sort((a, b) => (b.ts || 0) - (a.ts || 0));
-  const pend = items.filter((x) => !x.done);
-  const got = items.filter((x) => x.done);
+  const counts = { all: items.length, ready: 0, transit: 0, done: 0 };
+  items.forEach((x) => {
+    const st = pcStageOf(x);
+    if (st === 'ready') counts.ready++;
+    else if (pcIsDoneStage(st)) counts.done++;
+    else counts.transit++;
+  });
 
-  todo.innerHTML = pend.length
-    ? '<div class="card pclist">' + pend.map((x) => pcRow(x, false)).join('') + '</div>'
-    : '<div class="card pcempty">' + (on
-      ? '现在没有待取的快递。<br>驿站一发短信，码就会出现在这里。'
-      : '还没有收到取件码。<br>把上面的通知使用权打开，之后自动收。') + '</div>';
+  if ($('pcNAll')) $('pcNAll').textContent = counts.all ? ' ' + counts.all : '';
+  if ($('pcNReady')) $('pcNReady').textContent = counts.ready ? ' ' + counts.ready : '';
+  if ($('pcNTransit')) $('pcNTransit').textContent = counts.transit ? ' ' + counts.transit : '';
+  if ($('pcNDone')) $('pcNDone').textContent = counts.done ? ' ' + counts.done : '';
 
-  // 已取的默认**折叠**：它们只是留个念想，不该占着这一页最下面的位置
-  if (got.length) {
-    done.innerHTML =
-      '<div class="card pclist pcdonelist">' +
-      '<button class="row tap" id="pcDoneToggle">' +
-      '<span class="k">已取</span>' +
-      '<span class="rowend"><span class="v muted">' + got.length + ' 条</span>' +
-      '<svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span></button>' +
-      '<div id="pcDoneBox" hidden>' + got.map((x) => pcRow(x, true)).join('') +
-      '<button class="row tap" id="pcClear"><span class="k">清空已取</span></button>' +
-      '</div></div>';
-    $('pcDoneToggle').addEventListener('click', () => {
-      const b = $('pcDoneBox');
-      b.hidden = !b.hidden;
-      $('pcDoneToggle').classList.toggle('open', !b.hidden);
-    });
-    $('pcClear').addEventListener('click', () => {
-      try { Android.parcelClearDone(); } catch (e) {}
-      pcLoad();
-    });
-  } else {
-    done.innerHTML = '';
+  document.querySelectorAll('#pcTabs .pctab').forEach((b) => {
+    b.classList.toggle('on', b.dataset.tab === pcTab);
+  });
+
+  const shown = items.filter((x) => {
+    const st = pcStageOf(x);
+    if (pcTab === 'ready') return st === 'ready';
+    if (pcTab === 'transit') return !pcIsDoneStage(st) && st !== 'ready';
+    if (pcTab === 'done') return pcIsDoneStage(st);
+    return true;
+  });
+
+  if (!shown.length) {
+    const tips = {
+      all: on ? '还没有收录到快递进度。<br>收到快递通知会自动实时更新，也可以在上方输入单号查物流。'
+              : '还没有快递记录。<br>打开上方通知使用权自动收录，或直接输入单号查询。',
+      ready: '现在没有待取件的快递。',
+      transit: '当前没有揽收 / 运输中 / 派件中的包裹。',
+      done: '还没有已签收的记录。',
+    };
+    box.innerHTML = '<div class="card pcempty">' + (tips[pcTab] || tips.all) + '</div>';
+    return;
   }
 
-  todo.querySelectorAll('.pci-ok').forEach((b) => {
+  let html = '<div class="card pclist">' + shown.map((x) => pcRow(x)).join('') + '</div>';
+  if (pcTab === 'done' && counts.done > 0) {
+    html += '<div class="pc-clear-bar"><button class="pc-clear-btn" id="pcClearDone">清空已签收</button></div>';
+  }
+  box.innerHTML = html;
+
+  box.querySelectorAll('.pci-main').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      const id = el.dataset.id;
+      if (!id) return;
+      if (pcSwipedId) {
+        pcCloseAllSwipes(box);
+        return;
+      }
+      if (pcOpenIds.has(id)) pcOpenIds.delete(id);
+      else pcOpenIds.add(id);
+      const wrap = el.closest('.pci');
+      const det = wrap && wrap.querySelector('.pci-detail');
+      if (det) det.hidden = !pcOpenIds.has(id);
+    });
+  });
+
+  box.querySelectorAll('.pci-ok').forEach((b) => {
     b.addEventListener('click', () => {
-      try { Android.parcelDone(b.dataset.id, true); } catch (e) {}
+      const done = b.dataset.done === '1';
+      try { Android.parcelDone(b.dataset.id, !done); } catch (e) {}
+      pcSwipedId = '';
       pcLoad(); pcBrief();
     });
   });
-  done.querySelectorAll('.pci-ok').forEach((b) => {
+
+  box.querySelectorAll('.pci-del, .pci-del-btn').forEach((b) => {
     b.addEventListener('click', () => {
-      try { Android.parcelDone(b.dataset.id, false); } catch (e) {}
-      pcLoad(); pcBrief();
+      pcRemoveItem(b.dataset.id, b.closest('.pci'));
     });
   });
-  todo.querySelectorAll('.pci-del').forEach((b) => {
+
+  box.querySelectorAll('.pci-copy').forEach((b) => {
     b.addEventListener('click', () => {
-      try { Android.parcelDel(b.dataset.id); } catch (e) {}
+      const txt = b.dataset.no || '';
+      if (!txt) return;
+      if (typeof hvClip === 'function') hvClip(txt, () => toast('已复制单号'), () => toast('复制失败'));
+      else if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast('已复制单号'));
+    });
+  });
+
+  box.querySelectorAll('.pci-trackbtn').forEach((b) => {
+    b.addEventListener('click', () => {
+      pcOpenTrack(b.dataset.no || '', b.dataset.com || 'auto');
+    });
+  });
+
+  box.querySelectorAll('.pci-syncbtn').forEach((b) => {
+    b.addEventListener('click', () => {
+      const id = b.dataset.id || '';
+      if (!id) return;
+      if (window.Android && typeof Android.parcelRefresh === 'function') {
+        const ok = !!Android.parcelRefresh(id);
+        if (ok) { toast('正在后台刷新进度…'); pcLoad(); }
+        else toast('无法刷新该记录');
+      } else {
+        toast('当前版本不支持后台刷新');
+      }
+    });
+  });
+
+  pcBindSwipes(box);
+
+  const clr = $('pcClearDone');
+  if (clr) {
+    clr.addEventListener('click', () => {
+      try { Android.parcelClearDone(); } catch (e) {}
+      pcSwipedId = '';
       pcLoad(); pcBrief();
     });
+  }
+}
+
+function pcRemoveItem(id, rowEl) {
+  if (!id) return;
+  try { Android.parcelDel(id); } catch (e) {}
+  pcOpenIds.delete(id);
+  if (pcSwipedId === id) pcSwipedId = '';
+  if (rowEl) {
+    const inner = rowEl.querySelector('.pci-inner');
+    if (inner) {
+      inner.classList.add('anim');
+      inner.style.transform = 'translate3d(-100%, 0, 0)';
+    }
+    setTimeout(() => { pcLoad(); pcBrief(); }, 180);
+  } else {
+    pcLoad(); pcBrief();
+  }
+}
+
+function pcCloseAllSwipes(box) {
+  pcSwipedId = '';
+  if (!box) return;
+  box.querySelectorAll('.pci-inner').forEach((inn) => {
+    inn.classList.add('anim');
+    inn.style.transform = 'translate3d(0, 0, 0)';
+  });
+  box.querySelectorAll('.pci-del-btn').forEach((btn) => {
+    btn.classList.remove('armed');
+    btn.textContent = '删除';
   });
 }
 
-/** 一条取件码。`done` 时按钮变成「撤销」，其余一样。 */
-function pcRow(x, isDone) {
-  // 🔴 一条短信可能有两个码（菜鸟两个包裹：`请凭4-3-5055，4-4-4065到…`）。
-  //    只显示第一个的话，用户到驿站会少拿一件，而且他不知道自己漏了。
-  //    老记录只有 `code`、没有 `codes`，退回单码。
+function pcBindSwipes(box) {
+  const OPEN_W = 82;
+  box.querySelectorAll('.pci-inner').forEach((inner) => {
+    const row = inner.closest('.pci');
+    const id = inner.dataset.id || '';
+    const delBtn = row ? row.querySelector('.pci-del-btn') : null;
+    if (!id) return;
+
+    let startX = 0, startY = 0, baseX = 0, curX = 0;
+    let tracking = false, locked = '';
+    let wasOpen = false;
+
+    inner.addEventListener('touchstart', (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      wasOpen = (pcSwipedId === id);
+      if (pcSwipedId && !wasOpen) {
+        pcCloseAllSwipes(box);
+      }
+      baseX = wasOpen ? -OPEN_W : 0;
+      curX = baseX;
+      tracking = true;
+      locked = '';
+      inner.classList.remove('anim');
+    }, { passive: true });
+
+    inner.addEventListener('touchmove', (e) => {
+      if (!tracking || !e.touches || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+      if (!locked) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        locked = (Math.abs(dx) > Math.abs(dy) * 1.15) ? 'h' : 'v';
+      }
+      if (locked !== 'h') return;
+      if (e.cancelable) e.preventDefault();
+      const width = inner.offsetWidth || 320;
+      let next = baseX + dx;
+      if (next > 0) next = 0;
+      if (next < -width) next = -width;
+      curX = next;
+      inner.style.transform = 'translate3d(' + next.toFixed(1) + 'px, 0, 0)';
+      if (delBtn) {
+        const armed = wasOpen ? (dx < -48) : (next < -Math.min(180, width * 0.56));
+        delBtn.classList.toggle('armed', armed);
+        delBtn.textContent = armed ? '松开删除' : '删除';
+      }
+    }, { passive: false });
+
+    function finish() {
+      if (!tracking) return;
+      tracking = false;
+      if (locked !== 'h') return;
+      const dx = curX - baseX;
+      const width = inner.offsetWidth || 320;
+      inner.classList.add('anim');
+      // 再次左滑（已打开状态下再左滑 ≥48px）或单次大幅左滑 → 直接删除
+      if ((wasOpen && dx < -48) || (!wasOpen && curX < -Math.min(180, width * 0.56))) {
+        pcRemoveItem(id, row);
+        return;
+      }
+      // 展开右侧红色「删除」按钮
+      if ((!wasOpen && curX < -34) || (wasOpen && dx < 28)) {
+        pcSwipedId = id;
+        inner.style.transform = 'translate3d(-' + OPEN_W + 'px, 0, 0)';
+        if (delBtn) { delBtn.classList.remove('armed'); delBtn.textContent = '删除'; }
+      } else {
+        if (pcSwipedId === id) pcSwipedId = '';
+        inner.style.transform = 'translate3d(0, 0, 0)';
+        if (delBtn) { delBtn.classList.remove('armed'); delBtn.textContent = '删除'; }
+      }
+    }
+
+    inner.addEventListener('touchend', finish, { passive: true });
+    inner.addEventListener('touchcancel', finish, { passive: true });
+  });
+}
+
+function pcRow(x) {
+  const st = pcStageOf(x);
+  const meta = PC_STAGE_META[st] || PC_STAGE_META.tracking;
+  const isDone = pcIsDoneStage(st);
   const codes = (Array.isArray(x.codes) && x.codes.length)
     ? x.codes.filter(Boolean)
     : (x.code ? [x.code] : []);
   const cell = x.cell || '';
   const site = x.site || '';
   const brand = x.brand || '快递';
-  // 码为空 = 只收到「到了」没收到码（ParcelCapture 存成待查）。
-  // 这种条目**不能显示成空白行**，要明确写出来，并引导去官方页看。
-  const head = codes.length
-    ? '<span class="pci-codes">' +
+  const trackNo = x.trackNo || '';
+  const tailNo = x.tailNo || '';
+  const carrier = x.carrierCode || 'auto';
+  const raw = x.raw || '';
+  const syncing = !!x.syncing;
+  const syncMsg = x.syncMsg || '';
+  const syncCls = syncing ? 'busy' : (/(限流|验证|异常|失败|暂无|未查到)/.test(syncMsg) ? 'warn' : '');
+  const open = pcOpenIds.has(x.id);
+  const swiped = (pcSwipedId === x.id);
+
+  let titleHtml = '';
+  if (codes.length && st === 'ready') {
+    titleHtml = '<span class="pci-codes">' +
       codes.map((c) => '<span class="pci-code">' + pcEsc(c) + '</span>').join('') +
-      '</span>' +
-      (cell ? '<span class="pci-cell">' + pcEsc(cell) + '</span>' : '')
-    : '<span class="pci-code pci-nocode">通知里没有码</span>';
-  const sub = [brand, site, pcWhen(x.ts)].filter(Boolean).map(pcEsc).join(' · ');
-  // 两个按钮都在标题行右侧：「已取」是主操作（常用），「删掉」是清垃圾（少用）
-  // —— 上下排两个按钮会把这一行撑到 90px 以上，一屏只能放三条。
+      '</span>' + (cell ? '<span class="pci-cell">' + pcEsc(cell) + '</span>' : '');
+  } else if (codes.length && isDone) {
+    titleHtml = '<span class="pci-codes">' +
+      codes.map((c) => '<span class="pci-code">' + pcEsc(c) + '</span>').join('') +
+      '</span>';
+  } else if (trackNo) {
+    titleHtml = '<span class="pci-track">' + pcEsc(brand) + ' · ' + pcEsc(trackNo) + '</span>';
+  } else if (tailNo) {
+    titleHtml = '<span class="pci-code pci-nocode">' + pcEsc(brand) + ' · 尾号' + pcEsc(tailNo) + '</span>';
+  } else if (st === 'ready') {
+    titleHtml = '<span class="pci-code pci-nocode">到件待取（无码）</span>';
+  } else {
+    titleHtml = '<span class="pci-code pci-nocode">' + pcEsc(brand) + (site ? ' · ' + pcEsc(site) : '') + '</span>';
+  }
+
+  const subParts = [brand];
+  if (tailNo && !trackNo && !codes.length) subParts.push('尾号' + tailNo);
+  if (site) subParts.push(site);
+  if (x.ts) subParts.push(pcWhen(x.ts));
+  const sub = subParts.filter(Boolean).map(pcEsc).join(' · ');
+
+  const tl = Array.isArray(x.timeline) && x.timeline.length
+    ? x.timeline
+    : (raw ? [{ stage: st, text: raw, ts: x.ts || 0 }] : []);
+
   return '<div class="pci' + (isDone ? ' is-done' : '') + '">' +
-    '<div class="pci-hd">' + head +
-    '<span class="pci-act">' +
-    (isDone ? '' : '<button class="pci-del" data-id="' + pcEsc(x.id) + '">删掉</button>') +
-    '<button class="pci-ok" data-id="' + pcEsc(x.id) + '">' +
-    (isDone ? '撤销' : '已取') + '</button></span></div>' +
-    '<div class="pci-sub">' + (sub || '&nbsp;') + '</div></div>';
+    '<div class="pci-del-bg">' +
+      '<button type="button" class="pci-del-btn" data-id="' + pcEsc(x.id) + '">删除</button>' +
+    '</div>' +
+    '<div class="pci-inner" data-id="' + pcEsc(x.id) + '"' + (swiped ? ' style="transform:translate3d(-82px,0,0)"' : '') + '>' +
+      '<div class="pci-main" data-id="' + pcEsc(x.id) + '">' +
+        '<div class="pci-hd">' +
+          '<span class="pci-badge st-' + pcEsc(st) + '">' + pcEsc(meta.label) + '</span>' +
+          '<div class="pci-title-wrap">' + titleHtml + '</div>' +
+          '<span class="pci-act">' +
+            '<button class="pci-ok" data-id="' + pcEsc(x.id) + '" data-done="' + (isDone ? '1' : '0') + '">' +
+              (isDone ? '撤销' : '已签收') +
+            '</button>' +
+          '</span>' +
+        '</div>' +
+        pcStepsHtml(st) +
+        '<div class="pci-sub">' + (sub || '&nbsp;') + '</div>' +
+        (raw && !open ? '<div class="pci-raw-brief">' + pcEsc(raw) + '</div>' : '') +
+        ((syncing || (syncMsg && syncCls === 'warn'))
+          ? '<div class="pci-sync ' + syncCls + '">' + pcEsc(syncing ? '正在后台查询…' : syncMsg) + '</div>'
+          : '') +
+      '</div>' +
+      '<div class="pci-detail"' + (open ? '' : ' hidden') + '>' +
+        (trackNo
+          ? '<div class="pci-dacts">' +
+              '<button class="pci-chip pri pci-syncbtn" data-id="' + pcEsc(x.id) + '">刷新进度</button>' +
+              '<button class="pci-chip pci-trackbtn" data-no="' + pcEsc(trackNo) + '" data-com="' + pcEsc(carrier) + '">网页查看</button>' +
+              '<button class="pci-chip pci-copy" data-no="' + pcEsc(trackNo) + '">复制单号</button>' +
+            '</div>'
+          : '') +
+        (syncMsg
+          ? '<div class="pci-sync ' + syncCls + '" style="margin:0 0 8px">' + pcEsc(syncMsg) + '</div>'
+          : '') +
+        (tl.length
+          ? '<div class="pci-tl">' + tl.map((n) => {
+              const sm = PC_STAGE_META[n.stage] || PC_STAGE_META.tracking;
+              return '<div class="pci-tl-item"><span class="pci-tl-dot"></span>' +
+                '<div class="pci-tl-hd"><b>' + pcEsc(sm.label) + '</b><span>' + pcEsc(pcWhen(n.ts)) + '</span></div>' +
+                (n.text ? '<div class="pci-tl-txt">' + pcEsc(n.text) + '</div>' : '') +
+              '</div>';
+            }).join('') + '</div>'
+          : '') +
+      '</div>' +
+    '</div>' +
+  '</div>';
 }
+
+window.__onParcelUpdate = function () {
+  pcBrief();
+  const pg = $('page-parcel');
+  if (pg && !pg.hidden) pcLoad();
+};
 
 /* ================= 笑联 · 洗衣房（2026-11-29）=================
  *
@@ -18684,9 +19104,74 @@ if ($('wsFloors')) $('wsFloors').addEventListener('click', (ev) => {
 
 $('pcEnter').addEventListener('click', () => { switchTab('parcel'); });
 $('pcBack').addEventListener('click', () => { switchTab('campus'); });
+if ($('pcRefresh')) {
+  $('pcRefresh').addEventListener('click', () => {
+    if (window.Android && typeof Android.parcelRefreshAll === 'function') {
+      const n = Android.parcelRefreshAll();
+      if (n > 0) { toast('正在后台刷新 ' + n + ' 条快递…'); pcLoad(); }
+      else toast('没有需要刷新的运单号');
+    } else {
+      pcLoad();
+      toast('已刷新列表');
+    }
+  });
+}
 $('pcPermGo').addEventListener('click', () => {
   try { Android.parcelNotifSettings(); } catch (e) { toast('打不开系统设置'); }
 });
+if ($('pcTabs')) {
+  $('pcTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('.pctab');
+    if (!b || !b.dataset.tab) return;
+    pcTab = b.dataset.tab;
+    pcLoad();
+  });
+}
+if ($('pcQueryNo')) {
+  $('pcQueryNo').addEventListener('input', () => {
+    const v = ($('pcQueryNo').value || '').trim();
+    const hint = $('pcQueryHint');
+    if (!hint) return;
+    if (!v) {
+      hint.textContent = '';
+      hint.hidden = true;
+      return;
+    }
+    const c = pcDetectCarrier(v);
+    hint.hidden = false;
+    hint.textContent = c.name ? ('已识别：' + c.name + ' · 点「查物流」自动加入列表并查看轨迹') : '';
+    if (!hint.textContent) hint.hidden = true;
+  });
+  $('pcQueryNo').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && $('pcQueryGo')) $('pcQueryGo').click();
+  });
+}
+if ($('pcQueryGo')) {
+  $('pcQueryGo').addEventListener('click', () => {
+    const raw = ($('pcQueryNo').value || '').trim();
+    const hint = $('pcQueryHint');
+    if (raw.length < 6) {
+      if (hint) { hint.hidden = false; hint.textContent = '请输入至少 6 位快递单号'; }
+      return;
+    }
+    if (window.Android && typeof Android.parcelQuery === 'function') {
+      let res = null;
+      try { res = JSON.parse(Android.parcelQuery(raw, '') || '{}'); } catch (e) { res = null; }
+      if (!res || !res.ok) {
+        if (hint) { hint.hidden = false; hint.textContent = (res && res.err) || '单号格式不正确'; }
+        return;
+      }
+      $('pcQueryNo').value = '';
+      if (hint) { hint.hidden = false; hint.textContent = '已加入列表，正在后台静默查询：' + (res.brand || '快递') + ' · ' + res.trackNo; }
+      pcTab = 'all';
+      pcLoad(); pcBrief();
+      // 不跳转网页：后台查询完成后会通过 window.__onParcelUpdate 自动刷新卡片
+    } else {
+      const c = pcDetectCarrier(raw);
+      pcOpenTrack(raw.replace(/[\s\-]/g, ''), c.code);
+    }
+  });
+}
 PC_ENTRIES.forEach((k) => {
   document.querySelectorAll('.pcbtn[data-entry="' + k + '"]').forEach((b) => {
     b.addEventListener('click', () => {
@@ -18699,7 +19184,9 @@ PC_ENTRIES.forEach((k) => {
 });
 $('pcAddToggle').addEventListener('click', () => {
   const box = $('pcAddBox');
-  box.hidden = !box.hidden;
+  const open = !box.hidden;
+  box.hidden = open;
+  $('pcAddToggle').classList.toggle('open', !open);
   if (!box.hidden) $('pcAddText').focus();
 });
 $('pcAddGo').addEventListener('click', () => {
@@ -18712,7 +19199,11 @@ $('pcAddGo').addEventListener('click', () => {
   $('pcAddText').value = '';
   msg.textContent = '收下了';
   pcLoad(); pcBrief();
-  setTimeout(() => { $('pcAddBox').hidden = true; msg.textContent = ''; }, 900);
+  setTimeout(() => {
+    $('pcAddBox').hidden = true;
+    $('pcAddToggle').classList.remove('open');
+    msg.textContent = '';
+  }, 900);
 });
 
 $('svBack').addEventListener('click', () => { switchTab('campus'); });
@@ -27802,7 +28293,8 @@ function autoCfg() {
   const a = CFG.auto;
   if (typeof a.cxOn !== 'boolean') a.cxOn = false;
   if ([60, 120, 240].indexOf(a.cxMin) < 0) a.cxMin = 120;
-  if (typeof a.wtOn !== 'boolean') a.wtOn = false;
+  // 南师通已移除接水积分任务：始终保持关闭
+  a.wtOn = false;
   // 🔴 老配置里没有这一项 —— 一律当**开**（用户 2026-12-01 要的默认行为）。
   //    只在「不是布尔」时才补，别写成 `if (!a.kickOn) a.kickOn = true`：
   //    那样用户手动关掉之后，每读一次配置又被打开，开关永远关不掉。
@@ -27891,25 +28383,9 @@ function openAutoSheet() {
   //    一个状态行都不显示 —— 用户看得到开关，看不到「上次什么时候跑的」。
   if (a.cxOn || a.kickOn) {
     let s = '学习通 · ';
-    // 🔴 用「最近一次尝试」而不是「最近一次成功」（2026-11-16）。
-    //    失败过一次之后面板原来写「未跑过 · 未连上」，而下面运行记录里明明白白
-    //    躺着两条 18:08 / 18:23 —— 同一个弹层里两句话互相打脸。
     const when = st.cxLast || st.cxTry;
     s += when ? autoAgo(when) : '没跑过';
     if (st.cxWord) s += ' · ' + st.cxWord;
-    word.push(s);
-  }
-  if (a.wtOn || a.kickOn) {
-    // 状态句里写「积分」不写「积分任务」：上面那颗开关已经叫全名了，
-    // 这一行只回答「上次什么时候、结果怎么样」。多两个字就把这行推过 24 字。
-    let s = '积分 · ';
-    // 🔴 2026-11-16 用同一句话回答「今天做完没」（原来这块下面另起一行
-    //    「今天未完成」，下面状态句又写「积分 · 未跑过」—— 三行都在说积分，
-    //    用户原话「我让你把文案全面精简，精简在哪了」）。
-    if (st.wtDoneToday) s += '今天已完成';
-    else if (st.wtLast) s += autoAgo(st.wtLast);
-    else s += '今天还没跑';
-    if (st.wtWord) s += ' · ' + st.wtWord;
     word.push(s);
   }
 
@@ -27924,8 +28400,6 @@ function openAutoSheet() {
       '</div>' +
     '</div>' +
     '<div id="acCxBox"' + (a.cxOn ? '' : ' hidden') + '>' +
-      // 「下次几点」放在这一行右边，而不是塞进下面的状态句 —— 状态句一长，
-      // 用户读到的就是「这段字真多」，反而漏掉「今天做完没」。
       '<div class="setlabel">多久查一次' +
         (autoClock(st.cxNext)
           ? '<span class="sl-side">下次 ' + esc(autoClock(st.cxNext)) + '</span>'
@@ -27939,68 +28413,28 @@ function openAutoSheet() {
     '</div>' +
     '<div class="setrows">' +
       '<div class="setrow">' +
-        '<span class="sk">积分任务</span>' +
-        '<button class="switch' + (a.wtOn ? ' on' : '') + '" id="acWt" role="switch" ' +
-        'aria-checked="' + (a.wtOn ? 'true' : 'false') + '" aria-label="积分任务"></button>' +
-      '</div>' +
-    '</div>' +
-    // 打开 App 时补做（2026-12-01，用户要求）。
-    // 🔴 它**不依赖**上面两颗开关：那两颗管「系统在后台自己醒来」，
-    //    这一颗管「人已经打开 App 了，顺手补一下」。所以文案不能写
-    //    「后台自动」—— 用户会以为是同一件事，关掉上面两颗又奇怪为什么还在跑。
-    '<div class="setrows">' +
-      '<div class="setrow">' +
         '<span class="sk">打开时补做</span>' +
         '<button class="switch' + (a.kickOn ? ' on' : '') + '" id="acKick" role="switch" ' +
         'aria-checked="' + (a.kickOn ? 'true' : 'false') +
         '" aria-label="打开 App 时补做"></button>' +
       '</div>' +
     '</div>' +
-    '<p class="tip note">打开应用补没做完的，学习通两小时一次</p>' +
-    // 🔴 没同意过风险说明时，积分那一路在**原生**就被挡掉了
-    //    （Auto.kick 读 wtTerms，见那边注释）。用户开着「打开时补做」，
-    //    却只看到学习通在刷 —— 他会以为这个开关坏了。
-    //    这里说清楚，并给一个当场同意的入口（复用同一个说明层）。
-    (a.kickOn && !store.get(WT_TERMS_KEY, false)
-      ? '<p class="tip note bad">积分任务要同意风险说明后才会自动做 ' +
-        '<button class="linkbtn" id="acKickTerms">同意</button></p>'
-      : '') +
-    // 用户 2026-11-09：不要「每天几点」了 ——
-    //   「会记忆当天的完成情况，没完成的话后台随时都能做，做完后当天就记为完成」。
-    // 所以这里没有可选的钟点。「今天做完没」并进上面那行状态句（2026-11-16），
-    // 这块不再单独占一行两行。
+    '<p class="tip note">打开应用时自动检查学习通，后台默认两小时一次</p>' +
     (word.length ? '<p class="tip note acstate">' + word.map(esc).join('<br>') + '</p>' : '') +
-    // 「开关开着」和「系统里真排上了」是两件事（2026-11-13）。
-    // 被强行停止过、被系统清过、或者 ROM 自己的省电策略把任务扔掉，
-    // 表现都是「开关亮着、后台从不动」。这一行把它说出来，并给一个
-    // 立刻能自证的办法 —— 不然用户只能干等，等不到就以为功能是假的。
     (function () {
-      if (typeof st.jobs !== 'string') return '';   // 旧版原生没有这个字段：别瞎判
-      if (!a.wtOn && !a.cxOn) return '';
-      const hasWt = /(^|,)(7102|7104)(,|$)/.test(st.jobs);
+      if (typeof st.jobs !== 'string') return '';
+      if (!a.cxOn) return '';
       const hasCx = /(^|,)(7101|7103)(,|$)/.test(st.jobs);
-      const miss = (a.wtOn && !hasWt) || (a.cxOn && !hasCx);
-      return miss
-        ? '<p class="tip note bad">系统未排任务 · 点「现在试一次」</p>'
+      return !hasCx
+        ? '<p class="tip note bad">系统未排任务 · 点「现在查一次」</p>'
         : '';
     })() +
     (canRun && st.notify === false
       ? '<p class="tip note bad">通知未开，结果看不到 ' +
         '<button class="linkbtn" id="acNotify">去开启</button></p>'
       : '') +
-    // 「现在试一次」是**次要动作**，做成一行小字链接（2026-11-13）。
-    // 用户原话：「底部一堆啰嗦的文字和重复的按钮，把按钮变成一个」——
-    // 两颗一样大的按钮并排，看起来像「两个都要点」。这里只留一颗，
-    // 试跑退成链接：它本来就是「现在就想看」的人才会点的东西。
-    //
-    // 🔴 2026-11-28：以前只有**积分任务**开了才给这个链接。只开学习通的人
-    //    （就是反复报「后台检查不了」那种用法）在面板上既看不到试跑、
-    //    又会被上面那句「系统未排任务 · 点「现在试一次」」指着一个不存在的
-    //    按钮 —— 他没有办法自己验证一次。现在两种开关都开得出来，
-    //    文案跟着改：只有学习通时写「现在查一次」，两个都开时仍然先跑积分。
-    (canRun && (a.cxOn || a.wtOn)
-      ? '<p class="tip note acrun"><button class="linkbtn" id="acRunNow">' +
-        (a.wtOn ? '现在试一次' : '现在查一次') + '</button></p>'
+    (canRun && a.cxOn
+      ? '<p class="tip note acrun"><button class="linkbtn" id="acRunNow">现在查一次</button></p>'
       : '') +
     autoHistHtml(st.hist) +
     '<div class="sheetbtns">' +
@@ -28013,28 +28447,10 @@ function openAutoSheet() {
     const b = $(id);
     if (!b) return;
     b.addEventListener('click', () => {
-      // 🔴 打开「每天自己做积分任务」的这一下，就是用户在说「可以动我的账号」。
-      //    风险说明必须**在这一下**摊开。2026-11-13 用户报「从来没自动跑过」，
-      //    根因之一就是这里：那道门原来只有前台点「一键完成」才会弹，
-      //    而后台那条路（bgWtInit）遇到没同意过只是静默 `skip:'terms'` ——
-      //    它不弹层、不报错、不通知，只在面板底部写一行小字。
-      //    用户开完开关就去等，等到的是「每小时醒一次、每次跳过、永远不动」。
-      if (key === 'wtOn' && !a[key] && !store.get(WT_TERMS_KEY, false)) {
-        const ok = wtNeedTerms(() => {
-          a[key] = true;
-          const w = autoPush();
-          if (w) toast(w);
-          autoRepaint();
-          openAutoSheet();
-        });
-        if (!ok) return;       // 说明已经摊开；点了「知道了」才真的打开开关
-      }
       a[key] = !a[key];
-      // 打开任何一个后台开关时顺手要一次通知权限：不给的话，跑完一条都看不到，
-      // 而用户会以为「它没跑」。这里要权限是用户点开关带出来的，不算打扰。
       const r0 = remindApi();
       if (a[key] && r0) {
-        try { r0.ask(); } catch (e) { /* 老系统没有这个权限 */ }
+        try { r0.ask(); } catch (e) { }
       }
       const why = autoPush();
       if (why) toast(why);
@@ -28043,10 +28459,6 @@ function openAutoSheet() {
     });
   };
   sw('acCx', 'cxOn');
-  sw('acWt', 'wtOn');
-  // 打开时补做（2026-12-01）。它**不弹风险说明**：这一颗只是「打开了 App
-  // 要不要顺手补」，真正动账号之前，原生那边还会再问一次 `wtTerms`
-  // （见 Auto.kick）—— 没同意过就只扫学习通。所以这里不需要拦。
   sw('acKick', 'kickOn');
 
   if ($('acCxSeg')) {
@@ -28067,29 +28479,13 @@ function openAutoSheet() {
       toast('开启通知后才收得到结果');
     });
   }
-  if ($('acKickTerms')) {
-    // 点「同意」把风险说明摊开；读过之后 wtNeedTerms 的回调才会跑。
-    $('acKickTerms').addEventListener('click', () => {
-      wtNeedTerms(() => {
-        const w2 = autoPush();          // 同意之后立刻把 wtTerms 推给原生
-        if (w2) toast(w2);
-        autoRepaint();
-        openAutoSheet();                // 重画：这行提示该收了
-      });
-    });
-  }
   if ($('acRunNow')) {
     $('acRunNow').addEventListener('click', () => {
       if (!api0) { toast('仅手机版可用'); return; }
       let why = '';
-      // 两个都开时仍然先跑积分（它是「今天该做完」的那件事）；
-      // 只开学习通时这一下必须真的去查学习通，不然这颗链接等于装饰。
-      try { why = String(api0.runNow(a.wtOn ? 'wt' : 'cx') || ''); }
+      try { why = String(api0.runNow('cx') || ''); }
       catch (e) { why = String((e && e.message) || e); }
       if (why) { toast(why); return; }
-      // 2026-11-28：这一下改成**立刻**跑（前台服务），不再是「排上、等半分钟」。
-      // 用户点完放后台也在跑，通知栏上有一条「正在检查学习通」；跑完另发一条结果。
-      // 所以提示语要跟着改 —— 说「约半分钟开始」而其实已经开始，反而像没生效。
       toast('已开始，查完会通知你', 3000);
       // 90 秒后自己重画一次：面板还开着的话，用户不用关掉再打开才看得到结果。
       // （这不是「定时刷新」，只在这一下之后触发一次。）

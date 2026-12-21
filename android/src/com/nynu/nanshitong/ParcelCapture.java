@@ -73,6 +73,7 @@ final class ParcelCapture {
             "cainiao", "pinduoduo", "jingdong", "taobao", "aweme",
             "com.sf", "fengchao", "fcbox",
             "jtexpress", "zto", "sto", "yto", "yunda", "chinapost", "ems",
+            "deppon", "debang", "kuaidi100",
             "vipshop", "gifmaker",
     };
 
@@ -106,22 +107,12 @@ final class ParcelCapture {
             String text = flatten(n);
             if (text.isEmpty()) return;
 
-            ParcelParse.Hit h = ParcelParse.parse(text);
-            if (h != null) {
-                if (ParcelStore.add(c, h, sbn.getPackageName(), text)) {
-                    Log.i(TAG, "收到取件码 " + h.brand + " " + h.code);
+            ParcelParse.Event ev = ParcelParse.parseEvent(text);
+            if (ev != null) {
+                if (ParcelStore.addEvent(c, ev, sbn.getPackageName(), text)) {
+                    Log.i(TAG, "收到物流事件 " + ev.stage + " " + ev.brand + " " + ev.code + " " + ev.trackNo);
+                    MainActivity.notifyParcelUpdated();
                 }
-                return;
-            }
-            // 没有码，但确实是「到了」—— 记一条待查，别把这个包裹丢了
-            // （抄的是 fanhua12/express-pickup 的做法：
-            //   菜鸟/顺丰常常只说「已到达」，码要自己点进去看）
-            //
-            // 🔴 2026-11-30：品牌和地点要一起传下去。它们是待查条目的去重键 ——
-            //    没码的条目只靠原文认不出「是不是同一个包裹」，而推送每条都不一样。
-            if (ParcelParse.isParcelNotice(text)) {
-                ParcelStore.addPending(c, ParcelParse.brandOfText(text),
-                        ParcelParse.siteOfText(text), text);
             }
         } catch (Throwable t) {
             // 这里是系统的通知分发路径，异常往上冒可能让**别人的通知也显示不出来**。

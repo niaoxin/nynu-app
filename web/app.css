@@ -571,8 +571,8 @@ html[data-theme="dark"] body::after { background-image: var(--noise-d); }
    * ⚠️ 模糊从 14px 走到 28px 会有一次重绘，但只在滚动停下前后那 0.16s 里，
    *    不是每帧都在变 —— 不要把它做成「跟手连续变化」，那才是真的卡。 */
   --hdr-rgb: 250, 253, 255;
-  --hdr-a: .68;          /* 滚动态：32% 的内容色透上来，字还压得住 */
-  --hdr-blur: 28px;
+  --hdr-a: .68;
+  --hdr-blur: 14px;
   --hdr-line: rgba(23, 54, 102, .07);       /* 页头与内容交界那条细线 */
   --glass-glow: rgba(255, 255, 255, .55);   /* 触点光晕 */
 }
@@ -773,8 +773,8 @@ html[data-mat="1"] .page > .pagehead.hdr-float {
          所以：这里是**三个端共用的原样**，鸿蒙那边由下面 `html[data-mat="1"]`
          的规则覆盖（静止透明、滚动态才浮出玻璃）。 */
   background: rgba(250, 253, 255, .72);
-  -webkit-backdrop-filter: saturate(180%) blur(18px);
-  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(160%) blur(12px);
+  backdrop-filter: saturate(160%) blur(12px);
   border-bottom: .5px solid rgba(23, 54, 102, .07);
 }
 /* ↓ 系统深色 与 APP 内手动深色都认（2026-11-22）
@@ -3931,9 +3931,9 @@ html[data-theme="dark"] .seg { background: rgba(255, 255, 255, .05);
   display: flex; align-items: stretch;
   /* 一层更透的白：这个 App 的所有页面底色都在变（天色、卡片），
      标签栏只有「薄薄一片」才不会把页面切成两截。 */
-  background: rgba(252, 254, 255, .74);
-  -webkit-backdrop-filter: saturate(180%) blur(22px);
-  backdrop-filter: saturate(180%) blur(22px);
+  background: rgba(252, 254, 255, .78);
+  -webkit-backdrop-filter: saturate(160%) blur(12px);
+  backdrop-filter: saturate(160%) blur(12px);
   border-top: .5px solid rgba(23, 54, 102, .07);
   box-shadow: 0 -12px 28px -22px rgba(23, 54, 102, .55);
 }
@@ -3970,8 +3970,6 @@ html[data-theme="dark"] .seg { background: rgba(255, 255, 255, .05);
               rgba(118, 166, 255, .22) 40%,
               rgba(150, 190, 255, .07) 68%,
               rgba(150, 190, 255, 0) 86%);
-  -webkit-backdrop-filter: blur(3px) saturate(150%);
-  backdrop-filter: blur(3px) saturate(150%);
   will-change: transform;
 }
 .tab-pill.on { opacity: 1; }
@@ -5977,6 +5975,7 @@ html[data-theme="dark"] .lvwarn { background: rgba(255, 159, 10, .16); color: #f
 }
 .nst-bigbtn:active {
   filter: brightness(.96);
+  transform: scale(.97);
 }
 .nst-bigico {
   width: 44px;
@@ -8199,31 +8198,8 @@ html[data-theme="dark"] .minicard {
    「内容跟不上页面」。现在最后一条在 260ms 收工，和落位基本同时。 */
 .page.pg-enter .cx-item,
 .page.pg-enter .dircell,
-.page.pg-enter .row { animation: itemIn 180ms var(--ease-soft) both; }
-.page.pg-enter .cx-item:nth-child(2),
-.page.pg-enter .dircell:nth-child(2),
-.page.pg-enter .row:nth-child(2) { animation-delay: 16ms; }
-.page.pg-enter .cx-item:nth-child(3),
-.page.pg-enter .dircell:nth-child(3),
-.page.pg-enter .row:nth-child(3) { animation-delay: 32ms; }
-.page.pg-enter .cx-item:nth-child(4),
-.page.pg-enter .dircell:nth-child(4),
-.page.pg-enter .row:nth-child(4) { animation-delay: 48ms; }
-.page.pg-enter .cx-item:nth-child(5),
-.page.pg-enter .dircell:nth-child(5),
-.page.pg-enter .row:nth-child(5) { animation-delay: 64ms; }
-.page.pg-enter .cx-item:nth-child(6),
-.page.pg-enter .dircell:nth-child(6),
-.page.pg-enter .row:nth-child(6) { animation-delay: 80ms; }
-
-/* 弹层里的消息列表：打开的那一下逐条淡进来（2026-11-17，跟着上面那档推广）。
-   弹层每次都是**新画一遍**，所以这里不会出现「每次刷新整片闪」那个毛病
-   —— 只有真正打开/刷新时才跑一次。前 5 条错开，后面的不排队等。 */
-.sheet-mask:not([hidden]) .ml-item { animation: itemIn 220ms var(--ease-soft) both; }
-.sheet-mask:not([hidden]) .ml-item:nth-child(2) { animation-delay: 18ms; }
-.sheet-mask:not([hidden]) .ml-item:nth-child(3) { animation-delay: 36ms; }
-.sheet-mask:not([hidden]) .ml-item:nth-child(4) { animation-delay: 54ms; }
-.sheet-mask:not([hidden]) .ml-item:nth-child(5) { animation-delay: 72ms; }
+.page.pg-enter .row { animation: none; }
+.sheet-mask:not([hidden]) .ml-item { animation: none; }
 
 /* 减少动效：上面这些一个都不许跑（系统设置里关了动画的人，是真的会晕）。 */
 @media (prefers-reduced-motion: reduce) {
@@ -8548,62 +8524,293 @@ html[data-theme="dark"] .acctchip:active .acctchip-in { background: rgba(255, 25
    全部颜色走变量（--text / --sub / --faint / --fill / --accent-soft），
    深色模式不用另写一遍 —— 那套变量在 html[data-theme="dark"] 里已经覆盖了。 */
 
-/* 码那一行：码 + 格口号 在左，「删掉 / 已取」在右 */
-.pci { padding: 12px 16px; }
-.pci + .pci { border-top: .5px solid var(--rule); }
+/* 页头实时监听指示灯 */
+.pc-live {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 5px;
+  font-size: calc(11px*var(--fs-k,1)); font-weight: 500; color: var(--ok);
+  padding: 3px 9px; border-radius: 999px; background: var(--fill);
+}
+.pc-live::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok);
+}
+.pc-refresh {
+  margin-left: 6px; width: 32px; height: 32px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--sub); padding: 0;
+}
+.pc-refresh svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.pc-refresh:active, .pctab:active, .pci-ok:active, .pci-chip:active, .ghost-btn:active {
+  opacity: .68;
+}
+.pci-sync {
+  margin-top: 3px; font-size: calc(11px*var(--fs-k,1)); color: var(--faint); line-height: 1.35;
+}
+.pci-sync.busy { color: var(--accent); font-weight: 500; }
+.pci-sync.warn { color: var(--warn-text); }
 
+/* 取快递页：顶固定（身份码+查单+手动贴+筛选） / 下方取件目录独立丝滑滑动 */
+.pc-page {
+  overflow: hidden;
+}
+.pc-top {
+  flex: 0 0 auto;
+  padding: 2px 14px 0;
+}
+.pc-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  padding: 0 14px calc(env(safe-area-inset-bottom) + 18px);
+  transform: translateZ(0);
+}
+
+/* 顶部超紧凑身份码条 */
+.pc-idbar {
+  display: flex; align-items: center; gap: 8px;
+  margin-bottom: 8px;
+}
+.pc-idlbl {
+  flex: none; font-size: calc(12px*var(--fs-k,1)); font-weight: 600;
+  color: var(--sub); padding-left: 2px;
+}
+.pcbtn.pcbtn-sm {
+  flex: 1; height: 34px; border-radius: 10px;
+  background: var(--card); color: var(--text);
+  font-size: calc(12.5px*var(--fs-k,1)); font-weight: 600;
+  border: .5px solid var(--line);
+}
+.pcbtn.pcbtn-sm:active { background: var(--active); }
+
+/* 主动查物流单号卡（紧凑） */
+.pcquery { padding: 8px 10px; margin-bottom: 8px; }
+.pcq-row { display: flex; align-items: center; gap: 8px; }
+#pcQueryNo {
+  flex: 1; min-width: 0; height: 36px; border: 0; border-radius: 10px;
+  padding: 0 10px; background: var(--row-bg); color: var(--text);
+  font: inherit; font-size: calc(12.5px*var(--fs-k,1));
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+#pcQueryNo::placeholder {
+  color: var(--faint); font-family: inherit;
+}
+#pcQueryGo { flex: none; min-height: 36px; padding: 0 14px; border-radius: 10px; white-space: nowrap; font-size: calc(12.5px*var(--fs-k,1)); }
+.pcq-hint {
+  margin-top: 5px; padding: 0 2px;
+  font-size: calc(11px*var(--fs-k,1)); color: var(--sub); line-height: 1.35;
+}
+
+/* 阶段筛选分段条：不换行，自适应宽度，避免「签收·已取 + 数字」折行 */
+.pctabs {
+  display: flex; align-items: center; gap: 3px;
+  padding: 3px; border-radius: 11px; background: var(--fill);
+  margin: 0 0 8px;
+}
+.pctab {
+  flex: 1 1 auto; min-width: 0;
+  border: 0; background: transparent; cursor: pointer; font: inherit;
+  height: 32px; padding: 0 6px; border-radius: 8px; color: var(--sub);
+  font-size: calc(12px*var(--fs-k,1)); font-weight: 500;
+  white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+}
+.pctab[data-tab="done"] {
+  flex: 1.15 0 auto;
+}
+.pctab.on {
+  background: var(--card); color: var(--text); font-weight: 650;
+}
+.pctab .pcn {
+  font-size: calc(10.5px*var(--fs-k,1)); opacity: .72; font-variant-numeric: tabular-nums;
+}
+
+/* 卡片主结构 + 左滑删除容器 */
+.pci {
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+  contain: layout style;
+}
+.pci + .pci { border-top: .5px solid var(--rule); }
+.pci-del-bg {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 100%;
+  display: flex; align-items: stretch; justify-content: flex-end;
+  background: var(--danger-fill, #ff3b30);
+}
+.pci-del-btn {
+  border: 0; background: transparent; color: #fff;
+  font: inherit; font-size: calc(13.5px*var(--fs-k,1)); font-weight: 600;
+  width: 82px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  padding: 0;
+}
+.pci-del-btn.armed {
+  width: 100%; justify-content: flex-end; padding-right: 22px;
+}
+.pci-inner {
+  position: relative; z-index: 1;
+  background: var(--card);
+  padding: 12px 14px;
+  touch-action: pan-y;
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+}
+.pci-inner.anim {
+  transition: transform .2s cubic-bezier(.22, .85, .32, 1);
+}
+.pci-main { cursor: pointer; }
 .pci-hd { display: flex; align-items: center; gap: 8px; min-height: 30px; }
 
-/* 🔴 一条短信可能两个码（两个包裹）。容器允许折行 —— 硬挤在一行会把
-   26px 的码压到读不出来，那还不如不做多码。折行后这一条高一行，
-   但它确实代表两件快递，值得占。 */
-.pci-codes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; min-width: 0; }
+/* 状态小胶囊 */
+.pci-badge {
+  flex: none; padding: 2px 7px; border-radius: 7px;
+  font-size: calc(11px*var(--fs-k,1)); font-weight: 600; line-height: 1.3;
+  background: var(--fill); color: var(--sub);
+}
+.pci-badge.st-ready { background: var(--accent-soft); color: var(--accent); }
+.pci-badge.st-delivering { background: var(--warn-bg); color: var(--warn-text); }
+.pci-badge.st-signed, .pci-badge.st-picked {
+  background: rgba(36, 138, 61, .12); color: var(--ok);
+}
 
-/* 🔴 等宽字体不能省：2336-1369 用比例字体时，「1」比「8」窄一半，
-   隔远了读不成一组；等宽之后三位一组一眼就能报给店员。 */
+.pci-title-wrap {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px;
+  min-width: 0; flex: 1;
+}
+.pci-codes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-width: 0; }
 .pci-code {
-  font-size: calc(20px*var(--fs-k,1)); font-weight: 650; letter-spacing: .5px; color: var(--text);
+  font-size: calc(19px*var(--fs-k,1)); font-weight: 650; letter-spacing: .4px; color: var(--text);
   font-variant-numeric: tabular-nums;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  line-height: 1.1;
+  line-height: 1.15;
 }
-/* 只收到「到了」没收到码 —— 不能留白，会看成渲染坏了 */
 .pci-code.pci-nocode {
-  font-size: calc(14px*var(--fs-k,1)); font-weight: 600; color: var(--sub);
+  font-size: calc(14px*var(--fs-k,1)); font-weight: 600; color: var(--text);
   font-family: inherit; letter-spacing: 0;
 }
-
-/* 格口号（S21 / I14）。字号压到 13px、底色一档灰：
-   它和取件码不是一回事，长得越像越容易报错。 */
+.pci-track {
+  font-size: calc(14px*var(--fs-k,1)); font-weight: 600; color: var(--text);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
+}
 .pci-cell {
-  flex: none; margin-left: 2px; padding: 2px 7px; border-radius: 7px;
+  flex: none; padding: 2px 7px; border-radius: 7px;
   background: var(--fill); color: var(--sub);
-  font-size: calc(12px*var(--fs-k,1)); font-weight: 600; letter-spacing: .3px;
+  font-size: calc(11.5px*var(--fs-k,1)); font-weight: 600; letter-spacing: .3px;
   font-variant-numeric: tabular-nums;
 }
-
-.pci-act { margin-left: auto; display: flex; align-items: center; gap: 2px; flex: none; }
-
+.pci-act { margin-left: auto; display: flex; align-items: center; gap: 4px; flex: none; }
 .pci-ok, .pci-del {
   border: 0; background: none; cursor: pointer; font: inherit;
-  padding: 7px 10px; border-radius: 999px; font-size: calc(12px*var(--fs-k,1)); font-weight: 600;
-  min-height: 34px;
+  padding: 6px 10px; border-radius: 999px; font-size: calc(12px*var(--fs-k,1)); font-weight: 600;
+  min-height: 32px;
 }
 .pci-ok { color: var(--accent); background: var(--accent-soft); }
 .pci-del { color: var(--faint); font-weight: 500; }
+
+/* 5步轻量进度条：揽收 → 运输 → 派件 → 签收 → 已取 */
+.pci-steps {
+  display: flex; align-items: center; gap: 0;
+  margin: 10px 0 6px; padding: 0 2px;
+}
+.pc-st {
+  position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px;
+}
+.pc-st::before {
+  content: ""; position: absolute; top: 4px; left: -50%; width: 100%; height: 2px;
+  background: var(--line); z-index: 0;
+}
+.pc-st:first-child::before { display: none; }
+.pc-st.pass::before, .pc-st.cur::before { background: var(--accent); }
+.pc-st.done::before { background: var(--ok); }
+.pc-dot {
+  position: relative; z-index: 1; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--line); transition: transform .15s ease;
+}
+.pc-st.pass .pc-dot { background: var(--accent); }
+.pc-st.cur .pc-dot {
+  background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.pc-st.done .pc-dot { background: var(--ok); }
+.pc-lbl {
+  font-size: calc(10.5px*var(--fs-k,1)); color: var(--faint); line-height: 1.2;
+}
+.pc-st.cur .pc-lbl { color: var(--text); font-weight: 600; }
+.pc-st.pass .pc-lbl { color: var(--sub); }
+.pc-st.done .pc-lbl { color: var(--ok); }
 
 .pci-sub {
   margin-top: 2px; font-size: calc(12px*var(--fs-k,1)); color: var(--sub); line-height: 1.45;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.pci-raw-brief {
+  margin-top: 2px; font-size: calc(11.5px*var(--fs-k,1)); color: var(--faint); line-height: 1.4;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 
-/* 已取的：整行退到背景里，但码还能读（有人回去查「上次那个码」） */
-.pci.is-done .pci-code { color: var(--faint); font-weight: 600; }
+/* 展开详情与时间轴 */
+.pci-detail {
+  margin-top: 10px; padding-top: 10px; border-top: .5px dashed var(--line);
+}
+.pci-dacts {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;
+}
+.pci-chip {
+  border: 0; cursor: pointer; font: inherit;
+  padding: 5px 10px; border-radius: 8px;
+  background: var(--fill); color: var(--text);
+  font-size: calc(11.5px*var(--fs-k,1)); font-weight: 500;
+}
+.pci-chip.pri { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.pci-chip.on { background: var(--accent); color: var(--primary-ink, #fff); font-weight: 600; }
+.pci-chip.danger { color: var(--faint); }
+.pci-stage-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-bottom: 10px;
+}
+.pci-stage-k {
+  font-size: calc(11px*var(--fs-k,1)); color: var(--faint); margin-right: 2px;
+}
+.pci-tl {
+  display: flex; flex-direction: column; gap: 8px; padding-left: 2px;
+}
+.pci-tl-item {
+  position: relative; padding-left: 16px;
+}
+.pci-tl-item::before {
+  content: ""; position: absolute; left: 3px; top: 6px; bottom: -10px;
+  width: 1px; background: var(--line);
+}
+.pci-tl-item:last-child::before { display: none; }
+.pci-tl-dot {
+  position: absolute; left: 0; top: 5px; width: 7px; height: 7px;
+  border-radius: 50%; background: var(--line);
+}
+.pci-tl-item:first-child .pci-tl-dot { background: var(--accent); }
+.pci-tl-hd {
+  display: flex; align-items: center; gap: 6px;
+  font-size: calc(11.5px*var(--fs-k,1)); color: var(--sub);
+}
+.pci-tl-hd b { color: var(--text); font-weight: 600; }
+.pci-tl-txt {
+  margin-top: 2px; font-size: calc(11.5px*var(--fs-k,1)); color: var(--sub);
+  line-height: 1.45; word-break: break-all;
+}
+
+.pci.is-done .pci-code,
+.pci.is-done .pci-track { color: var(--faint); font-weight: 600; }
 .pci.is-done .pci-cell { opacity: .6; }
 
-/* 列表卡片：行与卡片边之间不留白，圆角由 .card 统一裁 */
 .pclist { padding: 0; }
 .pcdonelist .row { min-height: 44px; }
+.pc-clear-bar {
+  display: flex; justify-content: flex-end; margin: -4px 4px 12px;
+}
+.pc-clear-btn {
+  border: 0; background: none; cursor: pointer; font: inherit;
+  font-size: calc(12px*var(--fs-k,1)); color: var(--faint); padding: 4px 8px;
+}
 
 /* 空态：一句话说清「为什么这里是空的」，而不是只放一句「暂无数据」 */
 .pcempty {
@@ -8634,9 +8841,13 @@ html[data-theme="dark"] .acctchip:active .acctchip-in { background: rgba(255, 25
 }
 .pcbtn:active { background: var(--active); }
 
-/* 手动贴一条 */
-.pcadd { padding: 0; }
-#pcAddBox { padding: 0 16px 14px; }
+/* 手动贴一条（位于查询栏下方，紧凑收起，点击向下展开） */
+.pcadd { padding: 0; margin: 0 0 8px; }
+.pcadd-hd { min-height: 36px; padding: 0 12px; }
+.pcadd-hd .k { font-size: calc(12.5px*var(--fs-k,1)); color: var(--sub); font-weight: 500; }
+.pcadd-hd .rowico { transition: transform .18s ease; }
+.pcadd-hd.open .rowico { transform: rotate(180deg); }
+#pcAddBox { padding: 6px 12px 10px; border-top: .5px solid var(--rule); }
 #pcAddText {
   width: 100%; box-sizing: border-box; resize: none;
   border: 0; border-radius: 12px; padding: 10px 12px;

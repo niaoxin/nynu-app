@@ -46,13 +46,21 @@ public class MainActivity extends Activity {
      *    再跟 app.js / version.json 对账。所以改版本号时这里必须跟着改，
      *    而且**不能删掉这段字符串**（正则找不到会直接判构建失败）。
      */
-    public static final String UA_TAG = " NanShiTong/0.1.33";
+    public static final String UA_TAG = " NanShiTong/0.1.47";
 
     private WebView web;
 
     /** 窗口栏用的小偏好：用户选的外观档（auto / dark / light），见 {@link #themePref}。 */
     private static final String PREF_BARS = "hyt.bars";
     private static final String KEY_THEME = "theme";
+    private static final String KEY_STATUS_L = "status_l";
+    private static final String KEY_NAV_L = "nav_l";
+    private static final String KEY_STATUS_D = "status_d";
+    private static final String KEY_NAV_D = "nav_d";
+    private String statusHexL = "#edf6ff";
+    private String navHexL = "#ffffff";
+    private String statusHexD = "#0b1322";
+    private String navHexD = "#16223a";
 
     /**
      * 用户在 App 里选的那一档外观：`auto` 跟随系统 / `dark` / `light`。
@@ -80,6 +88,26 @@ public class MainActivity extends Activity {
      * Activity 没销毁但也不在眼前，那时候算「没开」。
      */
     static boolean alive = false;
+    private static java.lang.ref.WeakReference<MainActivity> sRef = null;
+
+    static void notifyParcelUpdated() {
+        final java.lang.ref.WeakReference<MainActivity> ref = sRef;
+        final MainActivity a = (ref == null) ? null : ref.get();
+        if (a == null || !alive || a.web == null) return;
+        a.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (a.web != null) {
+                        a.web.evaluateJavascript(
+                                "typeof window.__onParcelUpdate==='function'&&window.__onParcelUpdate()",
+                                null);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
 
     /** 网页发来的那次相机请求，正等着系统权限弹窗的结果。同一时间只可能有一条。 */
     private PermissionRequest camReq;
@@ -113,8 +141,12 @@ public class MainActivity extends Activity {
 
         // 外观档要**先读**：下面 applySystemBars / web.setBackgroundColor 都要用它。
         // 默认 auto，读不到（第一次装）就跟随系统，和以前一样。
-        themePref = getSharedPreferences(PREF_BARS, MODE_PRIVATE)
-                .getString(KEY_THEME, "auto");
+        android.content.SharedPreferences barSp = getSharedPreferences(PREF_BARS, MODE_PRIVATE);
+        themePref = barSp.getString(KEY_THEME, "auto");
+        statusHexL = barSp.getString(KEY_STATUS_L, statusHexL);
+        navHexL = barSp.getString(KEY_NAV_L, navHexL);
+        statusHexD = barSp.getString(KEY_STATUS_D, statusHexD);
+        navHexD = barSp.getString(KEY_NAV_D, navHexD);
 
         // 先把能确定是垃圾的清掉（旧安装包、残留的半截文件、cache 目录）。
         // 🔴 必须在下面 `new WebView` **之前** —— 运行中的 WebView 被抽掉缓存
@@ -127,6 +159,7 @@ public class MainActivity extends Activity {
         java.net.CookieHandler.setDefault(cm);
 
         web = new WebView(this);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setBackgroundColor(bgColor());
         // 2026-11-01：只有**调试包**才开 WebView 远程调试。
         // 真机上要量「每页到底超一屏多少」只能靠这个（WebView 里跑 JS 读
@@ -138,6 +171,7 @@ public class MainActivity extends Activity {
             WebView.setWebContentsDebuggingEnabled(true);
         }
         setContentView(web);
+        sRef = new java.lang.ref.WeakReference<MainActivity>(this);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -576,34 +610,62 @@ public class MainActivity extends Activity {
         if (web != null) web.setBackgroundColor(bgColor());
     }
 
-    /** 状态栏跟着明暗模式走。硬写一个色的话，深色模式下顶上会挂一条亮白。 */
+    void setBarColors(String statusHex, String navHex, boolean isDark) {
+        String s = safeHex(statusHex, isDark ? "#0b1322" : "#edf6ff");
+        String n = safeHex(navHex, isDark ? "#16223a" : "#ffffff");
+        try {
+            android.content.SharedPreferences.Editor ed =
+                    getSharedPreferences(PREF_BARS, MODE_PRIVATE).edit();
+            if (isDark) {
+                statusHexD = s;
+                navHexD = n;
+                ed.putString(KEY_STATUS_D, s).putString(KEY_NAV_D, n);
+            } else {
+                statusHexL = s;
+                navHexL = n;
+                ed.putString(KEY_STATUS_L, s).putString(KEY_NAV_L, n);
+            }
+            ed.apply();
+        } catch (Throwable ignored) {
+        }
+        applySystemBars();
+        if (web != null) web.setBackgroundColor(Color.parseColor(s));
+    }
+
+    private static String safeHex(String raw, String fallback) {
+        if (raw == null) return fallback;
+        String s = raw.trim();
+        if (s.matches("^#[0-9a-fA-F]{6}$")) return s;
+        return fallback;
+    }
+
+    /** 状态栏与导航栏跟着当前主题色 + 明暗模式走，避免顶部/底部出现异色横条。 */
     private void applySystemBars() {
         Window w = getWindow();
         boolean dark = uiDark();
+        String sHex = safeHex(dark ? statusHexD : statusHexL, dark ? "#0b1322" : "#edf6ff");
+        String nHex = safeHex(dark ? navHexD : navHexL, dark ? "#16223a" : "#ffffff");
         if (Build.VERSION.SDK_INT >= 21) {
-            // 🔴 取 app.css 的 --bg / --card（浅 #edf6ff / #fff，深 #0b1322 / #16223a）。
-            //    2026-11-27 之前这里是 #0f1013 / #191b20 那套**中性炭灰**，
-            //    而页面深色是**墨蓝**（#0b1322）—— 两者拼在一起，状态栏和页面之间
-            //    有一道能看出来的接缝，图标区看着像「上面的另一个应用」。
-            //    ⚠️ 深色还有第二层要求：页面的天色第一站也必须是 --bg（见 app.css
-            //    里深色 `--sky` 的第一站），否则接缝从「色相不对」变成「同一色相里
-            //    差 40 级」，一样看得出来。
-            w.setStatusBarColor(Color.parseColor(dark ? "#0b1322" : "#edf6ff"));
-            w.setNavigationBarColor(Color.parseColor(dark ? "#16223a" : "#ffffff"));
+            w.setStatusBarColor(Color.parseColor(sHex));
+            w.setNavigationBarColor(Color.parseColor(nHex));
         }
         if (Build.VERSION.SDK_INT >= 23) {
-            // 「浅色状态栏」= 深色图标。系统 API 里名字是反的，容易搞混。
             View dv = w.getDecorView();
             int flags = dv.getSystemUiVisibility();
             if (dark) flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             else flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 26) {
+                if (dark) flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                else flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
             dv.setSystemUiVisibility(flags);
         }
     }
 
-    /** WebView 还没画出第一帧时露出来的底。和 app.css 的 bg 同色（同 colors.xml）。 */
+    /** WebView 还没画出第一帧时露出来的底，与当前主题状态栏同色。 */
     private int bgColor() {
-        return Color.parseColor(uiDark() ? "#0b1322" : "#edf6ff");
+        boolean dark = uiDark();
+        return Color.parseColor(safeHex(dark ? statusHexD : statusHexL, dark ? "#0b1322" : "#edf6ff"));
     }
 
     private static String mimeOf(String path) {
@@ -642,6 +704,7 @@ public class MainActivity extends Activity {
             Auto.kick(this);
         } catch (Throwable ignored) {
         }
+        notifyParcelUpdated();
     }
 
     @Override

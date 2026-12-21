@@ -1,18 +1,20 @@
 {
   "name": "南师通",
-  "version": "0.1.33",
-  "code": 34,
+  "version": "0.1.47",
+  "code": 48,
   "date": "2026-12-21",
-  "size": 1280901,
-  "sha256": "58f85c513ee56a33d31bf10aea8a1acecbc55366249121ca25f55d3edc46c338",
-  "apk": "https://github.com/niaoxin/nynu-app/releases/download/v0.1.33/nanshitong-0.1.33.apk",
-  "apk_cn": "https://gh-proxy.com/https://github.com/niaoxin/nynu-app/releases/download/v0.1.33/nanshitong-0.1.33.apk",
-  "page": "https://github.com/niaoxin/nynu-app/releases/tag/v0.1.33",
+  "size": 1301381,
+  "sha256": "bc9c94c512165543cd62e05a48a16a84b4bb2507b35d81e101fa0c13e7b87199",
+  "apk": "https://github.com/niaoxin/nynu-app/releases/download/v0.1.47/nanshitong-0.1.47.apk",
+  "apk_cn": "https://gh-proxy.com/https://github.com/niaoxin/nynu-app/releases/download/v0.1.47/nanshitong-0.1.47.apk",
+  "page": "https://github.com/niaoxin/nynu-app/releases/tag/v0.1.47",
   "notes": [
-    "重做 6 套低饱和配色主题（极简石墨 / 松烟青 / 暖宣纸 / 暮云蓝灰 / 浅绯茶 / 鸢尾雾），保留默认南师通",
-    "修复底部光晕混入青绿色发脏问题，统一圆角比例并优化深色模式墨底与对比度",
-    "固定全局极简风格，移除界面风格选择弹窗",
-    "外观页改为左右滑屏预览配色卡片 + 底部「确认更改」，支持右上角快速切换跟随/白天/夜间预览"
+    "取快递支持输单号后台查进度，自动收录物流并可左滑删除",
+    "合并「已签收 / 已取」，进度条精简为 4 步，身份码移到顶部",
+    "修复所有页面顶部状态栏颜色未跟随主题色的问题",
+    "修复学习页收件箱任务点「收起」后还会出现的问题",
+    "移除后台运行里残留的积分任务开关",
+    "优化切页流畅度，恢复底栏左右滑动与功能页缩放动画"
   ],
   "channel": "stable"
 }
