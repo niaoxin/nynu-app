@@ -220,8 +220,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.48';
-const APP_CODE = 49;
+const APP_VERSION = '0.1.49';
+const APP_CODE = 50;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -21909,6 +21909,8 @@ $('wtRcList').addEventListener('click', (e) => {
 $('wtRcGo').addEventListener('click', () => { wtRcGo(); });
 $('wtRcCheck').addEventListener('click', () => { wtRcCheck(); });
 $('wtScanClose').addEventListener('click', () => { wtScanStop(); });
+if ($('wtScanFlip')) $('wtScanFlip').addEventListener('click', () => { wtScanSwitchCam(); });
+if ($('wtScanStage')) $('wtScanStage').addEventListener('click', (e) => { wtScanRefocus(e); });
 // 相机用不了时的退路：先关相机（不然灯一直亮），再走粘贴那条老路。
 // 「粘贴」那条退路也跟着 job 走：接水是贴设备编号，收课表是贴短码/链接。
 $('wtScanPaste').addEventListener('click', () => {
@@ -23860,7 +23862,11 @@ async function wtAddDev() {
      ③ 视频还没出画面时 videoWidth 是 0，往 canvas 上画会得到空图 ⇒ 每帧
         先看 videoWidth，画布尺寸也按它算。 */
 
-const WT_SCAN = { stream: null, timer: 0, waitT: 0, last: '', cv: null, job: null };
+const WT_SCAN = {
+  stream: null, timer: 0, waitT: 0, last: '', cv: null, job: null,
+  tickN: 0, camId: '', backCams: [], focusT: 0,
+};
+const WT_SCAN_CAM_KEY = 'nst.scanCamId';
 
 /** 能不能扫。少任何一样都给粘贴那条路，不硬来。
  *  ⚠️ 这里**不再检查 `window.jsQR`** —— 它现在按需加载，点开扫码之前
@@ -23939,6 +23945,216 @@ function wtScanFail(head, why) {
   wtScanSay(why);
 }
 
+/** 打开相机流：显式要高清分辨率 + 禁用裁切缩放，避免部分手机默认 640×480 或拉近导致模糊。
+ *  老机型/部分 WebView 若拒绝高级约束，逐级回退，绝不让扫码直接报错。 */
+async function wtScanAcquireStream(preferId) {
+  const list = [];
+  if (preferId) {
+    list.push({
+      video: {
+        deviceId: { exact: preferId },
+        width: { ideal: 1280, max: 1920 },
+        height: { ideal: 720, max: 1080 },
+        resizeMode: 'none',
+      },
+      audio: false,
+    });
+    list.push({
+      video: {
+        deviceId: { exact: preferId },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
+      audio: false,
+    });
+    list.push({ video: { deviceId: { exact: preferId } }, audio: false });
+  }
+  list.push({
+    video: {
+      facingMode: { ideal: 'environment' },
+      width: { ideal: 1280, max: 1920 },
+      height: { ideal: 720, max: 1080 },
+      resizeMode: 'none',
+    },
+    audio: false,
+  });
+  list.push({
+    video: {
+      facingMode: { ideal: 'environment' },
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+    },
+    audio: false,
+  });
+  list.push({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+
+  let lastErr = null;
+  for (let i = 0; i < list.length; i++) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(list[i]);
+    } catch (e) {
+      lastErr = e;
+      const n = (e && e.name) || '';
+      if (n === 'NotAllowedError' || n === 'SecurityError' || n === 'NotFoundError') {
+        throw e;
+      }
+    }
+  }
+  throw lastErr || new Error('getUserMedia failed');
+}
+
+/** 校正镜头变焦与对焦：把 zoom 复位到 1×（或最小光学倍率），强制连续自动对焦。 */
+function wtScanTuneTrack(stream) {
+  if (!stream) return;
+  const track = stream.getVideoTracks && stream.getVideoTracks()[0];
+  if (!track || typeof track.applyConstraints !== 'function') return;
+  let cap = null;
+  try {
+    cap = (typeof track.getCapabilities === 'function') ? track.getCapabilities() : null;
+  } catch (e) { cap = null; }
+  if (!cap) return;
+  const adv = {};
+  if (cap.zoom && typeof cap.zoom.min === 'number' && typeof cap.zoom.max === 'number') {
+    adv.zoom = (cap.zoom.min <= 1 && cap.zoom.max >= 1) ? 1 : cap.zoom.min;
+  }
+  if (Array.isArray(cap.focusMode) && cap.focusMode.indexOf('continuous') >= 0) {
+    adv.focusMode = 'continuous';
+  }
+  if (Array.isArray(cap.exposureMode) && cap.exposureMode.indexOf('continuous') >= 0) {
+    adv.exposureMode = 'continuous';
+  }
+  if (Array.isArray(cap.whiteBalanceMode) && cap.whiteBalanceMode.indexOf('continuous') >= 0) {
+    adv.whiteBalanceMode = 'continuous';
+  }
+  if (Object.keys(adv).length) {
+    try { track.applyConstraints({ advanced: [adv] }).catch(() => {}); } catch (e) {}
+  }
+}
+
+/** 点击取景画面触发重新对焦（修复部分手机近距离拍二维码虚焦）。 */
+function wtScanRefocus(ev) {
+  const s = WT_SCAN.stream;
+  const stage = $('wtScanStage');
+  const ring = $('wtScanFocus');
+  if (!s || !stage) return;
+  if (ring && ev && typeof ev.clientX === 'number') {
+    const rect = stage.getBoundingClientRect();
+    ring.style.left = (ev.clientX - rect.left) + 'px';
+    ring.style.top = (ev.clientY - rect.top) + 'px';
+    ring.hidden = true;
+    // 触发一次重新播放动画
+    requestAnimationFrame(() => { ring.hidden = false; });
+    if (WT_SCAN.focusT) clearTimeout(WT_SCAN.focusT);
+    WT_SCAN.focusT = setTimeout(() => { ring.hidden = true; }, 580);
+  }
+  const track = s.getVideoTracks && s.getVideoTracks()[0];
+  if (!track || typeof track.applyConstraints !== 'function') return;
+  let cap = null;
+  try {
+    cap = (typeof track.getCapabilities === 'function') ? track.getCapabilities() : null;
+  } catch (e) { cap = null; }
+  if (!cap || !Array.isArray(cap.focusMode)) return;
+  if (cap.focusMode.indexOf('single-shot') >= 0) {
+    try {
+      track.applyConstraints({ advanced: [{ focusMode: 'single-shot' }] }).catch(() => {});
+    } catch (e) {}
+    if (cap.focusMode.indexOf('continuous') >= 0) {
+      setTimeout(() => {
+        if (WT_SCAN.stream !== s) return;
+        try {
+          track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+        } catch (e) {}
+      }, 300);
+    }
+  } else if (cap.focusMode.indexOf('continuous') >= 0) {
+    try {
+      track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+    } catch (e) {}
+  }
+}
+
+/** 根据画面比例自适应 cover/contain：避免部分 ROM 返回横向或超宽流时被过度放大裁切。 */
+function wtScanFitVideo() {
+  const v = $('wtScanV');
+  const stage = $('wtScanStage');
+  if (!v || !stage || !v.videoWidth || !v.videoHeight) return;
+  const sw = stage.clientWidth || 1;
+  const sh = stage.clientHeight || 1;
+  const vr = v.videoWidth / v.videoHeight;
+  const sr = sw / sh;
+  const cropFactor = Math.max(vr / sr, sr / vr);
+  v.classList.toggle('fit-contain', cropFactor > 1.75);
+}
+
+/** 枚举后置摄像头：多摄手机（部分机型默认选到微距/长焦镜头）显示「切镜头」按钮。 */
+async function wtScanRefreshCams(stream) {
+  const btn = $('wtScanFlip');
+  if (!btn || !navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') return;
+  try {
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    const vids = devs.filter((d) => d.kind === 'videoinput');
+    const backs = vids.filter((d) => {
+      const lbl = String(d.label || '').toLowerCase();
+      if (!lbl) return true;
+      return !/(front|selfie|user|前置)/.test(lbl);
+    });
+    WT_SCAN.backCams = backs.length ? backs : vids;
+    const tr = stream && stream.getVideoTracks && stream.getVideoTracks()[0];
+    const st = tr && typeof tr.getSettings === 'function' ? tr.getSettings() : null;
+    if (st && st.deviceId) WT_SCAN.camId = st.deviceId;
+    btn.hidden = WT_SCAN.backCams.length < 2;
+  } catch (e) {
+    btn.hidden = true;
+  }
+}
+
+/** 切换到下一个后置镜头，并记住该手机可用主摄 ID。 */
+async function wtScanSwitchCam() {
+  const list = WT_SCAN.backCams;
+  if (!list || list.length < 2 || $('wtScan').hidden) return;
+  const idx = list.findIndex((d) => d.deviceId === WT_SCAN.camId);
+  const next = list[(idx + 1) % list.length];
+  if (!next || !next.deviceId) return;
+  WT_SCAN.camId = next.deviceId;
+  try { localStorage.setItem(WT_SCAN_CAM_KEY, next.deviceId); } catch (e) {}
+
+  if (WT_SCAN.timer) { clearInterval(WT_SCAN.timer); WT_SCAN.timer = 0; }
+  if (WT_SCAN.waitT) { clearInterval(WT_SCAN.waitT); WT_SCAN.waitT = 0; }
+  const old = WT_SCAN.stream;
+  WT_SCAN.stream = null;
+  if (old) {
+    try { old.getTracks().forEach((t) => { try { t.stop(); } catch (e) {} }); } catch (e) {}
+  }
+  $('wtScanWait').hidden = false;
+  wtScanWait('正在切换镜头…');
+  try {
+    const stream = await wtScanAcquireStream(next.deviceId);
+    if ($('wtScan').hidden) {
+      stream.getTracks().forEach((t) => { try { t.stop(); } catch (e) {} });
+      return;
+    }
+    WT_SCAN.stream = stream;
+    const v = $('wtScanV');
+    v.srcObject = stream;
+    wtScanTuneTrack(stream);
+    try { await v.play(); } catch (e) {}
+    const show = () => {
+      if (WT_SCAN.stream !== stream || !v.videoWidth) return;
+      wtScanTuneTrack(stream);
+      wtScanFitVideo();
+      $('wtScanWait').hidden = true;
+      $('wtScan').classList.remove('bad');
+      wtScanSay((WT_SCAN.job || SCAN_JOB_WATER).tip);
+      if (WT_SCAN.waitT) { clearInterval(WT_SCAN.waitT); WT_SCAN.waitT = 0; }
+    };
+    show();
+    WT_SCAN.waitT = setInterval(show, 120);
+    WT_SCAN.timer = setInterval(wtScanTick, 150);
+  } catch (e) {
+    wtScanFail('镜头切换失败', '再点一次「切镜头」或用下方粘贴。');
+  }
+}
+
 /** 打开取景器。`job` 不传就是接水加设备（老调用点一行都不用改）。
  *  浮层的标题、底部提示、粘贴那条路都跟着 job 走 —— 收课表时写着
  *  「扫码添加饮水机」，用户会以为点错了入口。 */
@@ -23948,7 +24164,12 @@ async function wtScanOpen(job) {
   const j = WT_SCAN.job;
   $('wtScanHead').textContent = j.head;
   $('wtScanPaste').textContent = j.pasteText;
+  if ($('wtScanFlip')) $('wtScanFlip').hidden = true;
+  if ($('wtScanFocus')) $('wtScanFocus').hidden = true;
+  const v0 = $('wtScanV');
+  if (v0) v0.classList.remove('fit-contain');
   WT_SCAN.last = '';
+  WT_SCAN.tickN = 0;
   $('wtScan').hidden = false;
   $('wtScan').classList.remove('bad');
   $('wtScanWait').hidden = false;
@@ -23978,12 +24199,12 @@ async function wtScanOpen(job) {
     wtScanFail('相机还没起来', '可能没给相机权限。用不了就点下面粘贴。');
   }, 5000);
 
+  let preferId = '';
+  try { preferId = localStorage.getItem(WT_SCAN_CAM_KEY) || ''; } catch (e) { preferId = ''; }
+
   let stream = null;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' } },   // 手机上有后置就用后置
-      audio: false,
-    });
+    stream = await wtScanAcquireStream(preferId);
   } catch (e) {
     clearTimeout(slow);
     // 「没给权限」和「没有相机」要说不同的话：一种能去设置里打开，
@@ -24009,6 +24230,8 @@ async function wtScanOpen(job) {
   }
 
   WT_SCAN.stream = stream;
+  wtScanTuneTrack(stream);
+  wtScanRefreshCams(stream);
   const v = $('wtScanV');
   v.srcObject = stream;
   try { await v.play(); } catch (e) { /* 静音自动播放；个别 WebView 仍会拒，下面按帧等画面 */ }
@@ -24018,6 +24241,9 @@ async function wtScanOpen(job) {
   const show = () => {
     if (WT_SCAN.stream !== stream) return;
     if (!v.videoWidth) return;
+    // 出第一帧后再调一次约束，避免部分手机在流启动前忽略 zoom/focusMode
+    wtScanTuneTrack(stream);
+    wtScanFitVideo();
     $('wtScanWait').hidden = true;
     $('wtScan').classList.remove('bad');
     wtScanSay((WT_SCAN.job || SCAN_JOB_WATER).tip);
@@ -24025,13 +24251,14 @@ async function wtScanOpen(job) {
   };
   show();
   WT_SCAN.waitT = setInterval(show, 120);
-  WT_SCAN.timer = setInterval(wtScanTick, 160);
+  WT_SCAN.timer = setInterval(wtScanTick, 150);
 }
 
 /** 关相机。**幂等**：没开的时候调用什么也不做。 */
 function wtScanStop() {
   if (WT_SCAN.timer) { clearInterval(WT_SCAN.timer); WT_SCAN.timer = 0; }
   if (WT_SCAN.waitT) { clearInterval(WT_SCAN.waitT); WT_SCAN.waitT = 0; }
+  if (WT_SCAN.focusT) { clearTimeout(WT_SCAN.focusT); WT_SCAN.focusT = 0; }
   const s = WT_SCAN.stream;
   WT_SCAN.stream = null;
   if (s) {
@@ -24040,6 +24267,9 @@ function wtScanStop() {
   const v = $('wtScanV');
   try { v.pause(); } catch (e) {}
   try { v.srcObject = null; } catch (e) {}
+  if (v) v.classList.remove('fit-contain');
+  if ($('wtScanFlip')) $('wtScanFlip').hidden = true;
+  if ($('wtScanFocus')) $('wtScanFocus').hidden = true;
   $('wtScan').hidden = true;
   // 下一次打开要回到干净状态：失败态的「bad」不能带过去，
   // 否则第二次点「添加设备」会先闪一屏红字。
@@ -24047,31 +24277,49 @@ function wtScanStop() {
   $('wtScanWait').hidden = false;
   wtScanWait('正在打开相机…');
   WT_SCAN.last = '';
+  WT_SCAN.tickN = 0;
   wtScanSay((WT_SCAN.job || SCAN_JOB_WATER).tip);
 }
 
-/** 每帧：缩到 640 宽再解。手机原图 1280 宽，jsQR 要扫全部像素，
- *  不缩的话低端机上会掉到每秒几帧、还费电；二维码不需要那么细。 */
+/** 每帧解码：交替使用「中心方框高分辨率裁切」和「全画幅」两套策略。
+ *  以前直接把整张图压到 640px 宽，框里的二维码只剩 ~150px，高密度码容易模糊失配；
+ *  现在优先裁中心区域（最高 640×640），偶发帧扫全画幅兜底。 */
 function wtScanTick() {
   const v = $('wtScanV');
-  if (!v || !v.videoWidth) return;              // ③ 还没出画面
+  if (!v || !v.videoWidth || !window.jsQR) return;
   const w = v.videoWidth, h = v.videoHeight;
-  const sc = Math.min(1, 640 / Math.max(w, h));
-  const cw = Math.max(1, Math.round(w * sc)), ch = Math.max(1, Math.round(h * sc));
   if (!WT_SCAN.cv) WT_SCAN.cv = document.createElement('canvas');
   const cv = WT_SCAN.cv;
+  const pass = WT_SCAN.tickN++;
+
+  let sx = 0, sy = 0, sw = w, sh = h, cw = 0, ch = 0;
+  if (pass % 3 !== 2) {
+    // 中心方框裁切：保留更多二维码模块细节
+    const side = Math.round(Math.min(w, h) * 0.8);
+    sx = Math.max(0, Math.round((w - side) / 2));
+    sy = Math.max(0, Math.round((h - side) / 2));
+    sw = side;
+    sh = side;
+    const out = Math.min(640, side);
+    cw = Math.max(1, out);
+    ch = Math.max(1, out);
+  } else {
+    // 全画幅兜底：码稍微偏出方框也能扫上
+    const sc = Math.min(1, 720 / Math.max(w, h));
+    cw = Math.max(1, Math.round(w * sc));
+    ch = Math.max(1, Math.round(h * sc));
+  }
+
   if (cv.width !== cw) cv.width = cw;
   if (cv.height !== ch) cv.height = ch;
   const g = cv.getContext('2d', { willReadFrequently: true });
-  g.drawImage(v, 0, 0, cw, ch);
+  g.drawImage(v, sx, sy, sw, sh, 0, 0, cw, ch);
   let img = null;
   try { img = g.getImageData(0, 0, cw, ch); } catch (e) { return; }
-  // 解码器还没装好（或者装失败）就先不认这一帧 —— 相机照常显示，
-  // 用户看得见自己在拍什么，不会以为是死界面。
-  if (!window.jsQR) return;
   let r = null;
   try {
-    r = window.jsQR(img.data, cw, ch, { inversionAttempts: 'dontInvert' });
+    const inv = (pass % 4 === 3) ? 'attemptBoth' : 'dontInvert';
+    r = window.jsQR(img.data, cw, ch, { inversionAttempts: inv });
   } catch (e) { return; }
   if (r && r.data) wtScanTaken(r.data);
 }

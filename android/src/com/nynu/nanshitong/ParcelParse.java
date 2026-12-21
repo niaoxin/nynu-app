@@ -404,7 +404,16 @@ final class ParcelParse {
         return LOGISTICS_KW.matcher(t).find();
     }
 
-    /** 给远程轨迹节点（已确认属于快递）分类阶段，可结合接口返回的 state 提示。 */
+    private static final Pattern TRANSIT_HUB_TAIL = Pattern.compile(
+            "(?:已到达|到达|抵达|已抵达).{0,24}(?:转运|分拨|集散|分拣|中转|营业部|营业点|网点|分部|处理中心|站点|市|县|区)");
+
+    private static final Pattern TRANSIT_EXTRA = Pattern.compile(
+            "已收件|收件完成|装车|卸车|扫描|快件离开|离开.*?(?:中心|网点|营业部|营业点|站点)|在途|运输");
+
+    private static final Pattern STATION_WORD = Pattern.compile(
+            "驿站|近邻宝|丰巢|快递柜|自提点|自提柜|代收点|代收|菜鸟|兔喜|妈妈驿站|暂存");
+
+    /** 给远程轨迹节点（已确认属于快递）分类阶段，可结合接口返回的 state 提示（快递100语义）。 */
     static String classifyRemoteStage(String rawText, String apiState) {
         String t = (rawText == null) ? "" : normalize(rawText);
         if (!t.isEmpty()) {
@@ -414,17 +423,23 @@ final class ParcelParse {
             if (SIGNED.matcher(t).find()) {
                 boolean hasCode = parsePickupRaw(t, true) != null
                         && (t.contains("凭") || t.contains("取件码") || t.contains("取货码") || t.contains("开箱码"));
-                if (SURROGATE_SIGN.matcher(t).find() && hasCode) return STAGE_READY;
+                boolean stationPending = t.contains("待取件") || t.contains("请及时取件") || t.contains("暂存")
+                        || (SURROGATE_SIGN.matcher(t).find() && (hasCode || STATION_WORD.matcher(t).find()));
+                if (stationPending) return STAGE_READY;
                 return STAGE_SIGNED;
             }
             if (!PROGRESS.matcher(t).find() && parsePickupRaw(t, false) != null) {
                 return STAGE_READY;
             }
             if (DELIVERING.matcher(t).find()) return STAGE_DELIVERING;
-            if (COLLECTED.matcher(t).find() && !HUB_WORD.matcher(t).find()) return STAGE_COLLECTED;
-            if (TRANSIT.matcher(t).find()) return STAGE_TRANSIT;
-            if (ARRIVE.matcher(t).find() && (t.contains("取件") || t.contains("驿站") || t.contains("近邻宝") || t.contains("丰巢"))) {
+            if ((ARRIVE.matcher(t).find() || STATION_WORD.matcher(t).find())
+                    && (t.contains("取件") || t.contains("取货") || t.contains("待取") || t.contains("暂存")
+                    || (ARRIVE.matcher(t).find() && (t.contains("驿站") || t.contains("近邻宝") || t.contains("丰巢") || t.contains("快递柜"))))) {
                 return STAGE_READY;
+            }
+            if (COLLECTED.matcher(t).find() && !HUB_WORD.matcher(t).find()) return STAGE_COLLECTED;
+            if (TRANSIT.matcher(t).find() || TRANSIT_HUB_TAIL.matcher(t).find() || TRANSIT_EXTRA.matcher(t).find()) {
+                return STAGE_TRANSIT;
             }
         }
         if ("3".equals(apiState)) return STAGE_SIGNED;

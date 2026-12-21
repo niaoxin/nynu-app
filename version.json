@@ -1,16 +1,16 @@
 {
   "name": "南师通",
-  "version": "0.1.48",
-  "code": 49,
+  "version": "0.1.49",
+  "code": 50,
   "date": "2026-12-21",
-  "size": 1301381,
-  "sha256": "b59596e78077cbbbdf3188827f4dcce2ff0327be50f59b43c261fcbf5bcf87dc",
-  "apk": "https://github.com/niaoxin/nynu-app/releases/download/v0.1.48/nanshitong-0.1.48.apk",
-  "apk_cn": "https://gh-proxy.com/https://github.com/niaoxin/nynu-app/releases/download/v0.1.48/nanshitong-0.1.48.apk",
-  "page": "https://github.com/niaoxin/nynu-app/releases/tag/v0.1.48",
+  "size": 1305477,
+  "sha256": "8e0814a4aafdfceb5f7614c02a2c705bf4aeac9ae3c4ec24448835e4e10b408b",
+  "apk": "https://github.com/niaoxin/nynu-app/releases/download/v0.1.49/nanshitong-0.1.49.apk",
+  "apk_cn": "https://gh-proxy.com/https://github.com/niaoxin/nynu-app/releases/download/v0.1.49/nanshitong-0.1.49.apk",
+  "page": "https://github.com/niaoxin/nynu-app/releases/tag/v0.1.49",
   "notes": [
-    "修复「每次打开」自动检查更新不弹窗的问题：切回前台也会触发，且有新版本时无视跳过标记强制弹出",
-    "修复 30 秒缓存命中时漏弹窗的问题，缩短代理线路单次超时加快切换"
+    "修复所有快递都被误显示为「已签收」的问题，自动校正已有记录",
+    "修复扫码自动放大、模糊扫不上的问题，支持点击画面对焦和切换后置镜头"
   ],
   "channel": "stable"
 }

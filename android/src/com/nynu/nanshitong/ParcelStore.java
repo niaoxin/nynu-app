@@ -46,12 +46,14 @@ final class ParcelStore {
         try {
             JSONArray arr = new JSONArray(raw);
             JSONArray out = new JSONArray();
+            boolean healed = false;
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
                 if (o == null) continue;
-                normalizeItem(o);
+                if (normalizeItem(o)) healed = true;
                 out.put(o);
             }
+            if (healed) save(c, out);
             return out;
         } catch (Throwable t) {
             return new JSONArray();
@@ -231,6 +233,7 @@ final class ParcelStore {
             try {
                 if (done) {
                     o.put("done", true);
+                    o.put("manualDone", true);
                     o.put("stage", ParcelParse.STAGE_SIGNED);
                     o.put("doneTs", now);
                     prependTimeline(o, ParcelParse.STAGE_SIGNED, "手动标记已签收", now);
@@ -238,6 +241,7 @@ final class ParcelStore {
                     String fallback = !o.optString("code", "").isEmpty()
                             ? ParcelParse.STAGE_READY : ParcelParse.STAGE_TRANSIT;
                     o.put("done", false);
+                    o.put("manualDone", false);
                     o.put("stage", fallback);
                     o.remove("doneTs");
                     prependTimeline(o, fallback, "撤销完成状态，恢复为" + ParcelParse.stageLabel(fallback), now);
@@ -262,6 +266,7 @@ final class ParcelStore {
                 o.put("stage", stage);
                 boolean done = ParcelParse.isDoneStage(stage);
                 o.put("done", done);
+                o.put("manualDone", done);
                 if (done) {
                     o.put("doneTs", now);
                 } else {
@@ -307,15 +312,18 @@ final class ParcelStore {
         return n;
     }
 
-    /** 列出所有含单号且未完成的包裹（供「刷新」批量静默查单）。 */
+    /** 列出所有含单号且需要同步的包裹（供「刷新」批量静默查单，也会重刷旧版误判的已签收）。 */
     static synchronized List<JSONObject> listTrackable(Context c) {
         List<JSONObject> out = new ArrayList<>();
         JSONArray arr = list(c);
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i);
             if (o == null) continue;
-            if (o.optBoolean("done", false)) continue;
-            if (!o.optString("trackNo", "").isEmpty()) {
+            if (o.optString("trackNo", "").isEmpty()) continue;
+            if (o.optBoolean("manualDone", false)) continue;
+            boolean done = o.optBoolean("done", false);
+            boolean oldUnverified = !"remote_v2".equals(o.optString("stageSource", ""));
+            if (!done || oldUnverified) {
                 out.add(o);
             }
         }
@@ -396,17 +404,18 @@ final class ParcelStore {
                 o.put("raw", cut(top.text, 300));
                 if (top.ts > 0) o.put("ts", top.ts);
 
-                // 状态推进：不回退用户手动标记的「已签收」
-                String oldStage = o.optString("stage", ParcelParse.STAGE_TRACKING);
+                // 状态更新：除非用户手动标记「已签收」，否则以最新远程轨迹为准（可自动纠正旧版误判的已签收）
                 String newStage = r.overallStage;
-                if (ParcelParse.isValidStage(newStage)
-                        && !ParcelParse.isDoneStage(oldStage)
-                        && (ParcelParse.stageOrder(newStage) >= ParcelParse.stageOrder(oldStage))) {
+                o.put("stageSource", "remote_v2");
+                if (ParcelParse.isValidStage(newStage) && !o.optBoolean("manualDone", false)) {
                     o.put("stage", newStage);
                     boolean done = ParcelParse.isDoneStage(newStage);
                     o.put("done", done);
-                    if (done) o.put("doneTs", now);
-                    else o.remove("doneTs");
+                    if (done) {
+                        if (!o.has("doneTs")) o.put("doneTs", now);
+                    } else {
+                        o.remove("doneTs");
+                    }
                 }
                 updated = true;
             } catch (Throwable ignored) {
@@ -599,7 +608,8 @@ final class ParcelStore {
         return a.equals(b) || a.contains(b) || b.contains(a);
     }
 
-    private static void normalizeItem(JSONObject o) {
+    private static boolean normalizeItem(JSONObject o) {
+        boolean healed = false;
         try {
             boolean done = o.optBoolean("done", false);
             String stage = o.optString("stage", "");
@@ -625,8 +635,40 @@ final class ParcelStore {
             if (!o.has("syncing")) o.put("syncing", false);
             if (!o.has("syncMsg")) o.put("syncMsg", "");
             if (!o.has("syncAt")) o.put("syncAt", 0L);
+            if (!o.has("manualDone")) o.put("manualDone", false);
+
+            // 自愈：旧版将快递网 status="3"(在途) 误判为「已签收」，打开后自动按节点文本重新归类
+            String src = o.optString("stageSource", "");
+            String syncMsg = o.optString("syncMsg", "");
+            if (!o.optBoolean("manualDone", false)
+                    && !"remote_v2".equals(src)
+                    && !"reclassified_v2".equals(src)
+                    && syncMsg.contains("快递网")
+                    && ParcelParse.STAGE_SIGNED.equals(stage)) {
+                JSONArray tl = o.optJSONArray("timeline");
+                if (tl != null && tl.length() > 0) {
+                    String topStage = null;
+                    for (int i = 0; i < tl.length(); i++) {
+                        JSONObject n = tl.optJSONObject(i);
+                        if (n == null) continue;
+                        String txt = n.optString("text", "");
+                        String fixed = ParcelParse.classifyRemoteStage(txt, "");
+                        n.put("stage", fixed);
+                        if (topStage == null) topStage = fixed;
+                    }
+                    if (topStage != null && ParcelParse.isValidStage(topStage)) {
+                        o.put("stage", topStage);
+                        boolean nowDone = ParcelParse.isDoneStage(topStage);
+                        o.put("done", nowDone);
+                        if (!nowDone) o.remove("doneTs");
+                    }
+                }
+                o.put("stageSource", "reclassified_v2");
+                healed = true;
+            }
         } catch (Throwable ignored) {
         }
+        return healed;
     }
 
     private static JSONObject makeTimelineNode(String stage, String text, long ts) {

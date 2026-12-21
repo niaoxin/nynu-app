@@ -4132,6 +4132,16 @@ html[data-theme="dark"] .tabbar { background: rgba(12, 21, 38, .76);
   display: flex; align-items: center; justify-content: space-between;
   color: #fff; font-size: calc(14px*var(--fs-k,1)); font-weight: 600;
 }
+.scan-bar-r {
+  display: flex; align-items: center; gap: 6px; padding-right: 4px;
+}
+.scan-act {
+  height: 30px; padding: 0 11px; border: 0; border-radius: 999px;
+  background: rgba(255, 255, 255, .18); color: #fff;
+  font-size: calc(12px*var(--fs-k,1)); font-weight: 500; font-family: inherit;
+}
+.scan-act:active { background: rgba(255, 255, 255, .3); }
+.scan-act[hidden] { display: none; }
 .scan-x {
   width: 44px; height: 44px; border: 0; background: transparent; color: #fff;
   display: grid; place-items: center;
@@ -4140,10 +4150,25 @@ html[data-theme="dark"] .tabbar { background: rgba(12, 21, 38, .76);
   width: 20px; height: 20px; fill: none; stroke: currentColor;
   stroke-width: 1.9; stroke-linecap: round;
 }
-.scan-stage { flex: 1 1 auto; min-height: 0; position: relative; overflow: hidden; }
+.scan-stage { flex: 1 1 auto; min-height: 0; position: relative; overflow: hidden; background: #000; }
 .scan-stage video {
   position: absolute; inset: 0; width: 100%; height: 100%;
   object-fit: cover; background: #000;
+}
+.scan-stage video.fit-contain {
+  object-fit: contain;
+}
+.scan-focus {
+  position: absolute; z-index: 3; width: 58px; height: 58px;
+  margin: -29px 0 0 -29px; pointer-events: none;
+  border: 2px solid rgba(255, 255, 255, .92); border-radius: 12px;
+  animation: scanFocusPop .55s ease-out forwards;
+}
+.scan-focus[hidden] { display: none; }
+@keyframes scanFocusPop {
+  0%   { opacity: 1; transform: scale(1.25); }
+  45%  { opacity: .95; transform: scale(.94); }
+  100% { opacity: 0; transform: scale(.92); }
 }
 /* 框外压暗一格：眼睛才知道该把码放哪儿。
    用 100vmax 的投影而不是四块 div —— 一块元素就能盖满，还跟着框走。 */

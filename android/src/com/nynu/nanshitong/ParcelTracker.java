@@ -237,7 +237,9 @@ final class ParcelTracker {
                 return new TraceResult(false, com, "", "", null, "暂无物流轨迹", "kuaidi100");
             }
             String overall = nodes.get(0).stage;
-            if ("3".equals(state) && ParcelParse.stageOrder(overall) < ParcelParse.stageOrder(ParcelParse.STAGE_SIGNED)) {
+            if ("3".equals(state)
+                    && !ParcelParse.STAGE_READY.equals(overall)
+                    && ParcelParse.stageOrder(overall) < ParcelParse.stageOrder(ParcelParse.STAGE_SIGNED)) {
                 overall = ParcelParse.STAGE_SIGNED;
             }
             return new TraceResult(true, com, carrierName(com), overall, nodes, "", "kuaidi100");
@@ -274,17 +276,41 @@ final class ParcelTracker {
                 return new TraceResult(false, com, "", "", null, msg, "kuaidi.com");
             }
             String retCom = obj.optString("exname", "");
-            String state = obj.optString("status", "");
+            String rawStatus = obj.optString("status", "");
+            // 快递网 status 与快递100 state 编号语义不同：
+            // 快递网 3=在途, 4=揽收, 5=疑难, 6=签收, 7=退签, 8=派件, 9=退回
+            String state = mapKuaidiComState(rawStatus);
             List<TraceNode> nodes = parseDataArray(data, state);
             if (nodes.isEmpty()) {
                 return new TraceResult(false, com, "", "", null, "暂无物流轨迹", "kuaidi.com");
             }
+            if (nodes.size() >= 2 && nodes.get(0).ts < nodes.get(nodes.size() - 1).ts) {
+                java.util.Collections.reverse(nodes);
+            }
+            String overall = nodes.get(0).stage;
+            if ("6".equals(rawStatus)
+                    && !ParcelParse.STAGE_READY.equals(overall)
+                    && ParcelParse.stageOrder(overall) < ParcelParse.stageOrder(ParcelParse.STAGE_SIGNED)) {
+                overall = ParcelParse.STAGE_SIGNED;
+            }
             String finalCom = (com != null && !com.isEmpty()) ? com : "";
             String finalName = !retCom.isEmpty() ? shortBrand(retCom) : carrierName(finalCom);
-            return new TraceResult(true, finalCom, finalName, nodes.get(0).stage, nodes, "", "kuaidi.com");
+            return new TraceResult(true, finalCom, finalName, overall, nodes, "", "kuaidi.com");
         } catch (Throwable t) {
             return new TraceResult(false, com, "", "", null, "解析结果失败", "kuaidi.com");
         }
+    }
+
+    /** 将快递网(kuaidi.com)的 status 映射为快递100语义的 state。 */
+    private static String mapKuaidiComState(String rawStatus) {
+        if ("3".equals(rawStatus)) return "0"; // 在途
+        if ("4".equals(rawStatus)) return "1"; // 揽收
+        if ("5".equals(rawStatus)) return "2"; // 疑难
+        if ("6".equals(rawStatus)) return "3"; // 签收
+        if ("7".equals(rawStatus)) return "4"; // 退签
+        if ("8".equals(rawStatus)) return "5"; // 派件
+        if ("9".equals(rawStatus)) return "6"; // 退回
+        return "";
     }
 
     private static List<TraceNode> parseDataArray(JSONArray data, String apiState) {

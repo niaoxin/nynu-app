@@ -2188,13 +2188,17 @@
   <div class="scan" id="wtScan" hidden>
     <div class="scan-bar">
       <span id="wtScanHead">扫码</span>
-      <button class="scan-x" id="wtScanClose" aria-label="关闭">
-        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
-      </button>
+      <div class="scan-bar-r">
+        <button class="scan-act" id="wtScanFlip" type="button" hidden>切镜头</button>
+        <button class="scan-x" id="wtScanClose" aria-label="关闭">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
     </div>
-    <div class="scan-stage">
+    <div class="scan-stage" id="wtScanStage">
       <video id="wtScanV" playsinline autoplay muted></video>
       <div class="scan-frm"></div>
+      <span class="scan-focus" id="wtScanFocus" hidden></span>
       <!-- 0.35.0：没有画面时 WebView 会在纯黑底上画它自己那枚巨大的播放三角，
            底下一句「正在打开相机…」，看起来像视频坏了而不是相机在启动。
            盖一层自己的说明，把这件事说成人话。拿到画面就撤掉。 -->
