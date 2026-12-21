@@ -220,8 +220,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.49';
-const APP_CODE = 50;
+const APP_VERSION = '0.1.50';
+const APP_CODE = 51;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -18092,7 +18092,7 @@ function pcOpenTrack(no, carrier) {
   }
   const url = isBaidu
     ? ('https://m.baidu.com/s?word=' + encodeURIComponent((label ? label + ' ' : '') + no))
-    : ('https://m.kuaidi.com/queryresults.html?nu=' + encodeURIComponent(no));
+    : ('https://m.kuaidi100.com/result.jsp?nu=' + encodeURIComponent(no));
   if (typeof hvClip === 'function') hvClip(no, () => toast('已复制单号'), () => {});
   if (window.Android && typeof Android.openWeb === 'function') {
     Android.openWeb(url, isBaidu ? '百度查件' : '物流查询');
@@ -18403,7 +18403,7 @@ function pcRow(x) {
           '<div class="pci-title-wrap">' + titleHtml + '</div>' +
           '<span class="pci-act">' +
             '<button class="pci-ok" data-id="' + pcEsc(x.id) + '" data-done="' + (isDone ? '1' : '0') + '">' +
-              (isDone ? '撤销' : '已签收') +
+              (isDone ? '撤销' : '标记签收') +
             '</button>' +
           '</span>' +
         '</div>' +
@@ -23945,16 +23945,17 @@ function wtScanFail(head, why) {
   wtScanSay(why);
 }
 
-/** 打开相机流：显式要高清分辨率 + 禁用裁切缩放，避免部分手机默认 640×480 或拉近导致模糊。
- *  老机型/部分 WebView 若拒绝高级约束，逐级回退，绝不让扫码直接报错。 */
+/** 打开相机流：默认请求手机相机原生 4:3 比例（不触发 16:9 视频裁切放大），
+ *  配合 object-fit: contain 完整显示真实视野，大小与系统相机一致。 */
 async function wtScanAcquireStream(preferId) {
   const list = [];
   if (preferId) {
     list.push({
       video: {
         deviceId: { exact: preferId },
-        width: { ideal: 1280, max: 1920 },
-        height: { ideal: 720, max: 1080 },
+        aspectRatio: { ideal: 4 / 3 },
+        width: { ideal: 1280 },
+        height: { ideal: 960 },
         resizeMode: 'none',
       },
       audio: false,
@@ -23963,7 +23964,7 @@ async function wtScanAcquireStream(preferId) {
       video: {
         deviceId: { exact: preferId },
         width: { ideal: 1280 },
-        height: { ideal: 720 },
+        height: { ideal: 960 },
       },
       audio: false,
     });
@@ -23972,8 +23973,9 @@ async function wtScanAcquireStream(preferId) {
   list.push({
     video: {
       facingMode: { ideal: 'environment' },
-      width: { ideal: 1280, max: 1920 },
-      height: { ideal: 720, max: 1080 },
+      aspectRatio: { ideal: 4 / 3 },
+      width: { ideal: 1280 },
+      height: { ideal: 960 },
       resizeMode: 'none',
     },
     audio: false,
@@ -23982,7 +23984,7 @@ async function wtScanAcquireStream(preferId) {
     video: {
       facingMode: { ideal: 'environment' },
       width: { ideal: 1280 },
-      height: { ideal: 720 },
+      height: { ideal: 960 },
     },
     audio: false,
   });
@@ -24073,17 +24075,9 @@ function wtScanRefocus(ev) {
   }
 }
 
-/** 根据画面比例自适应 cover/contain：避免部分 ROM 返回横向或超宽流时被过度放大裁切。 */
+/** 保持完整真实视野（CSS 已固定 object-fit: contain，不再用 cover 裁切放大）。 */
 function wtScanFitVideo() {
-  const v = $('wtScanV');
-  const stage = $('wtScanStage');
-  if (!v || !stage || !v.videoWidth || !v.videoHeight) return;
-  const sw = stage.clientWidth || 1;
-  const sh = stage.clientHeight || 1;
-  const vr = v.videoWidth / v.videoHeight;
-  const sr = sw / sh;
-  const cropFactor = Math.max(vr / sr, sr / vr);
-  v.classList.toggle('fit-contain', cropFactor > 1.75);
+  // 留空保留调用点：全机型默认展示与系统相机一致的完整画面
 }
 
 /** 枚举后置摄像头：多摄手机（部分机型默认选到微距/长焦镜头）显示「切镜头」按钮。 */

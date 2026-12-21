@@ -735,10 +735,10 @@ public class NativeBridge {
             }
         }
         try {
-            return "https://m.kuaidi.com/queryresults.html?nu="
+            return "https://m.kuaidi100.com/result.jsp?nu="
                     + java.net.URLEncoder.encode(cleanNo, "UTF-8");
         } catch (Throwable t) {
-            return "https://m.kuaidi.com/queryresults.html?nu=" + cleanNo;
+            return "https://m.kuaidi100.com/result.jsp?nu=" + cleanNo;
         }
     }
 

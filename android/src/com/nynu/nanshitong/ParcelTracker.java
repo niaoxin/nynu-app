@@ -23,12 +23,14 @@ import java.util.concurrent.Executors;
 /**
  * 免 Key 后台静默快递查询器。
  *
- * 按顺序尝试公开 JSON 接口（不打开网页、不跳转）：
- *   1. 快递100 公开接口（autonumber 自动识别 + /query）
- *   2. 快递网手机端 AJAX（m.kuaidi.com/index-ajaxselectinfo-*.html）
+ * 使用快递100 公开查询接口（自动携带会话 Cookie）：
+ *   1. autonumber 自动识别快递公司（如单号前缀不确定）
+ *   2. /query 拉取真实物流节点
  *
- * 如接口触发频控 / 验证码 / 暂无数据，会把可读原因写回本地条目 syncMsg，
- * 并通知前端自动刷新，由用户决定稍后重试或点「网页查看」兜底。
+ * 注意：
+ *   - 严格过滤「查无结果」等占位节点，绝不把 status=200 + state=3 +「查无结果」误判成「已签收」。
+ *   - 已移除 m.kuaidi.com 免鉴权 AJAX 通道（实测该接口对假单号也会返回固定蜜罐假轨迹）。
+ *   - 如接口暂无真实轨迹 / 需验证 / 需手机号尾号，会写回可读原因 syncMsg，可点「网页查看」核对。
  */
 final class ParcelTracker {
 
@@ -40,6 +42,9 @@ final class ParcelTracker {
     private static final Set<String> IN_FLIGHT = ConcurrentHashMap.newKeySet();
 
     private static final int TIMEOUT_MS = 10000;
+    private static volatile String sKdCookie = "";
+    private static volatile long sKdCookieAt = 0L;
+    private static final long COOKIE_TTL_MS = 10L * 60L * 1000L;
 
     static final class TraceNode {
         final long ts;
@@ -158,8 +163,9 @@ final class ParcelTracker {
         }
 
         String err1 = "";
-        // 通道 1：快递100 公开查询接口
+        // 通道 1：快递100 公开查询接口（先确保拿到正常会话 Cookie）
         try {
+            ensureKuaidi100Cookie(cleanNo);
             String kdCom = com;
             if (kdCom.isEmpty()) {
                 kdCom = kuaidi100AutoCom(cleanNo);
@@ -168,26 +174,63 @@ final class ParcelTracker {
                 TraceResult r1 = kuaidi100Query(cleanNo, kdCom);
                 if (r1.ok) return r1;
                 err1 = r1.err;
+                // 若按前缀猜的公司查无结果，再用官方 autonumber 复核一次
+                String autoCom = kuaidi100AutoCom(cleanNo);
+                if (!autoCom.isEmpty() && !autoCom.equalsIgnoreCase(kdCom)) {
+                    TraceResult rRetry = kuaidi100Query(cleanNo, autoCom);
+                    if (rRetry.ok) return rRetry;
+                    if (!rRetry.err.isEmpty()) err1 = rRetry.err;
+                }
+            } else {
+                err1 = "未识别到快递公司，可点「网页查看」";
             }
         } catch (Throwable t) {
             err1 = "快递100连接失败";
         }
 
-        String err2 = "";
-        // 通道 2：快递网公开 AJAX 接口
-        try {
-            TraceResult r2 = kuaidiComQuery(cleanNo, com);
-            if (r2.ok) return r2;
-            err2 = r2.err;
-        } catch (Throwable t) {
-            err2 = "快递网连接失败";
-        }
-
-        String msg = !err1.isEmpty() ? err1 : (!err2.isEmpty() ? err2 : "暂无轨迹或接口需验证");
+        String msg = !err1.isEmpty() ? err1 : "暂无真实轨迹，可点「网页查看」";
         if (msg.contains("验证") || msg.contains("异常") || msg.contains("频繁") || msg.contains("拒绝")) {
-            msg = "公开接口暂时限流/需验证，可点「网页查看」";
+            msg = "接口暂时限流/需验证，可点「网页查看」";
         }
         return new TraceResult(false, com, "", "", null, msg, "");
+    }
+
+    /** 预热 m.kuaidi100.com 拿到基础会话 Cookie（csrftoken / WWWID）。 */
+    private static void ensureKuaidi100Cookie(String cleanNo) {
+        long now = System.currentTimeMillis();
+        if (!sKdCookie.isEmpty() && (now - sKdCookieAt) < COOKIE_TTL_MS) return;
+        HttpURLConnection conn = null;
+        try {
+            URL u = new URL("https://m.kuaidi100.com/result.jsp?nu=" + urlEnc(cleanNo));
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(6000);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", MOBILE_UA);
+            conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
+            conn.getResponseCode();
+            List<String> setCookies = conn.getHeaderFields().get("Set-Cookie");
+            if (setCookies == null) setCookies = conn.getHeaderFields().get("set-cookie");
+            if (setCookies != null && !setCookies.isEmpty()) {
+                StringBuilder sb = new StringBuilder();
+                for (String sc : setCookies) {
+                    if (sc == null) continue;
+                    int semi = sc.indexOf(';');
+                    String kv = (semi >= 0 ? sc.substring(0, semi) : sc).trim();
+                    if (kv.isEmpty() || !kv.contains("=")) continue;
+                    if (sb.length() > 0) sb.append("; ");
+                    sb.append(kv);
+                }
+                if (sb.length() > 0) {
+                    sKdCookie = sb.toString();
+                    sKdCookieAt = now;
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     // ---------------------------------------------------------------- 通道 1：快递100
@@ -195,7 +238,7 @@ final class ParcelTracker {
     private static String kuaidi100AutoCom(String cleanNo) {
         String url = "https://www.kuaidi100.com/autonumber/autoComNum?resultv2=1&text="
                 + urlEnc(cleanNo);
-        String body = httpGet(url, "https://m.kuaidi100.com/");
+        String body = httpGet(url, "https://m.kuaidi100.com/", sKdCookie);
         if (body == null || body.isEmpty() || !body.trim().startsWith("{")) return "";
         try {
             JSONObject obj = new JSONObject(body);
@@ -213,7 +256,7 @@ final class ParcelTracker {
                 + "&postid=" + urlEnc(cleanNo)
                 + "&temp=" + System.currentTimeMillis()
                 + "&phone=";
-        String body = httpGet(url, "https://m.kuaidi100.com/");
+        String body = httpGet(url, "https://m.kuaidi100.com/result.jsp?nu=" + urlEnc(cleanNo), sKdCookie);
         if (body == null || body.isEmpty()) {
             return new TraceResult(false, com, "", "", null, "网络无响应", "kuaidi100");
         }
@@ -234,7 +277,8 @@ final class ParcelTracker {
             }
             List<TraceNode> nodes = parseDataArray(data, state);
             if (nodes.isEmpty()) {
-                return new TraceResult(false, com, "", "", null, "暂无物流轨迹", "kuaidi100");
+                return new TraceResult(false, com, "", "", null,
+                        "查无真实轨迹（可能未揽收、单号有误或需在「网页查看」输入手机尾号）", "kuaidi100");
             }
             String overall = nodes.get(0).stage;
             if ("3".equals(state)
@@ -248,69 +292,22 @@ final class ParcelTracker {
         }
     }
 
-    // ---------------------------------------------------------------- 通道 2：快递网
-
-    private static TraceResult kuaidiComQuery(String cleanNo, String com) {
-        String url;
-        if (com != null && !com.isEmpty()) {
-            url = "https://m.kuaidi.com/index-ajaxselectcourierinfo-"
-                    + urlEnc(cleanNo) + "-" + urlEnc(com) + ".html";
-        } else {
-            url = "https://m.kuaidi.com/index-ajaxselectinfo-" + urlEnc(cleanNo) + ".html";
+    /** 过滤「查无结果」占位节点与已知第三方蜜罐假轨迹。 */
+    static boolean isFakeOrPlaceholder(String ctx) {
+        if (ctx == null) return true;
+        String s = ctx.trim();
+        if (s.isEmpty()) return true;
+        if (s.equals("查无结果") || s.equals("暂无结果") || s.equals("无记录")
+                || s.contains("查无结果") || s.contains("查询无结果")
+                || s.contains("暂无物流信息") || s.contains("单号不存在")
+                || s.contains("快递公司参数异常") || s.contains("参数错误")
+                || s.contains("三方路由信息订阅成功")
+                || s.contains("物流感恩与您共赴这一程")
+                || s.contains("成都祥福集散分拣中心")
+                || s.contains("郑州经南综合接货仓")) {
+            return true;
         }
-        String body = httpGet(url, "https://m.kuaidi.com/");
-        if (body == null || body.isEmpty()) {
-            return new TraceResult(false, com, "", "", null, "网络无响应", "kuaidi.com");
-        }
-        String trim = body.trim();
-        if (!trim.startsWith("{")) {
-            return new TraceResult(false, com, "", "", null, "接口暂时需验证", "kuaidi.com");
-        }
-        try {
-            JSONObject obj = new JSONObject(trim);
-            boolean success = obj.optBoolean("success", false);
-            JSONArray data = obj.optJSONArray("data");
-            if (!success || data == null || data.length() == 0) {
-                String msg = obj.optString("reason", "");
-                if (msg.isEmpty()) msg = obj.optString("msg", "暂无物流轨迹");
-                return new TraceResult(false, com, "", "", null, msg, "kuaidi.com");
-            }
-            String retCom = obj.optString("exname", "");
-            String rawStatus = obj.optString("status", "");
-            // 快递网 status 与快递100 state 编号语义不同：
-            // 快递网 3=在途, 4=揽收, 5=疑难, 6=签收, 7=退签, 8=派件, 9=退回
-            String state = mapKuaidiComState(rawStatus);
-            List<TraceNode> nodes = parseDataArray(data, state);
-            if (nodes.isEmpty()) {
-                return new TraceResult(false, com, "", "", null, "暂无物流轨迹", "kuaidi.com");
-            }
-            if (nodes.size() >= 2 && nodes.get(0).ts < nodes.get(nodes.size() - 1).ts) {
-                java.util.Collections.reverse(nodes);
-            }
-            String overall = nodes.get(0).stage;
-            if ("6".equals(rawStatus)
-                    && !ParcelParse.STAGE_READY.equals(overall)
-                    && ParcelParse.stageOrder(overall) < ParcelParse.stageOrder(ParcelParse.STAGE_SIGNED)) {
-                overall = ParcelParse.STAGE_SIGNED;
-            }
-            String finalCom = (com != null && !com.isEmpty()) ? com : "";
-            String finalName = !retCom.isEmpty() ? shortBrand(retCom) : carrierName(finalCom);
-            return new TraceResult(true, finalCom, finalName, overall, nodes, "", "kuaidi.com");
-        } catch (Throwable t) {
-            return new TraceResult(false, com, "", "", null, "解析结果失败", "kuaidi.com");
-        }
-    }
-
-    /** 将快递网(kuaidi.com)的 status 映射为快递100语义的 state。 */
-    private static String mapKuaidiComState(String rawStatus) {
-        if ("3".equals(rawStatus)) return "0"; // 在途
-        if ("4".equals(rawStatus)) return "1"; // 揽收
-        if ("5".equals(rawStatus)) return "2"; // 疑难
-        if ("6".equals(rawStatus)) return "3"; // 签收
-        if ("7".equals(rawStatus)) return "4"; // 退签
-        if ("8".equals(rawStatus)) return "5"; // 派件
-        if ("9".equals(rawStatus)) return "6"; // 退回
-        return "";
+        return false;
     }
 
     private static List<TraceNode> parseDataArray(JSONArray data, String apiState) {
@@ -320,11 +317,11 @@ final class ParcelTracker {
             JSONObject item = data.optJSONObject(i);
             if (item == null) continue;
             String ctx = item.optString("context", "").trim();
-            if (ctx.isEmpty()) continue;
+            if (isFakeOrPlaceholder(ctx)) continue;
             String tmStr = item.optString("ftime", "");
             if (tmStr.isEmpty()) tmStr = item.optString("time", "");
             long ts = parseTime(tmStr, now - i * 1000L);
-            String stage = ParcelParse.classifyRemoteStage(ctx, i == 0 ? apiState : "");
+            String stage = ParcelParse.classifyRemoteStage(ctx, nodes.isEmpty() ? apiState : "");
             nodes.add(new TraceNode(ts, ctx, stage));
         }
         return nodes;
@@ -366,7 +363,7 @@ final class ParcelTracker {
         return s.isEmpty() ? name : s;
     }
 
-    private static String httpGet(String urlStr, String referer) {
+    private static String httpGet(String urlStr, String referer, String cookie) {
         HttpURLConnection conn = null;
         try {
             URL u = new URL(urlStr);
@@ -381,6 +378,9 @@ final class ParcelTracker {
             conn.setRequestProperty("X-Requested-With", "XMLHttpRequest");
             if (referer != null && !referer.isEmpty()) {
                 conn.setRequestProperty("Referer", referer);
+            }
+            if (cookie != null && !cookie.isEmpty()) {
+                conn.setRequestProperty("Cookie", cookie);
             }
             int code = conn.getResponseCode();
             InputStream is = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();

@@ -1,16 +1,16 @@
 {
   "name": "南师通",
-  "version": "0.1.49",
-  "code": 50,
+  "version": "0.1.50",
+  "code": 51,
   "date": "2026-12-21",
   "size": 1305477,
-  "sha256": "8e0814a4aafdfceb5f7614c02a2c705bf4aeac9ae3c4ec24448835e4e10b408b",
-  "apk": "https://github.com/niaoxin/nynu-app/releases/download/v0.1.49/nanshitong-0.1.49.apk",
-  "apk_cn": "https://gh-proxy.com/https://github.com/niaoxin/nynu-app/releases/download/v0.1.49/nanshitong-0.1.49.apk",
-  "page": "https://github.com/niaoxin/nynu-app/releases/tag/v0.1.49",
+  "sha256": "d0b6a5bad73dd50aa373751dbe9dde8a6a50dfcb96be82f8916d6914021c9484",
+  "apk": "https://github.com/niaoxin/nynu-app/releases/download/v0.1.50/nanshitong-0.1.50.apk",
+  "apk_cn": "https://gh-proxy.com/https://github.com/niaoxin/nynu-app/releases/download/v0.1.50/nanshitong-0.1.50.apk",
+  "page": "https://github.com/niaoxin/nynu-app/releases/tag/v0.1.50",
   "notes": [
-    "修复所有快递都被误显示为「已签收」的问题，自动校正已有记录",
-    "修复扫码自动放大、模糊扫不上的问题，支持点击画面对焦和切换后置镜头"
+    "修复快递「查无结果」被误显示为「已签收」的问题，移除会返回假数据的旧接口",
+    "扫码默认使用系统相机同款 4:3 完整视野，不再被裁切放大"
   ],
   "channel": "stable"
 }
