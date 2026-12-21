@@ -1,16 +1,16 @@
 {
   "name": "南师通",
-  "version": "0.1.50",
-  "code": 51,
+  "version": "0.1.51",
+  "code": 52,
   "date": "2026-12-21",
-  "size": 1305477,
-  "sha256": "d0b6a5bad73dd50aa373751dbe9dde8a6a50dfcb96be82f8916d6914021c9484",
-  "apk": "https://github.com/niaoxin/nynu-app/releases/download/v0.1.50/nanshitong-0.1.50.apk",
-  "apk_cn": "https://gh-proxy.com/https://github.com/niaoxin/nynu-app/releases/download/v0.1.50/nanshitong-0.1.50.apk",
-  "page": "https://github.com/niaoxin/nynu-app/releases/tag/v0.1.50",
+  "size": 1309573,
+  "sha256": "691b4697258ce6c5fe13b67518b99b983d8542235e007ebd06883d96f9d484a7",
+  "apk": "https://github.com/niaoxin/nynu-app/releases/download/v0.1.51/nanshitong-0.1.51.apk",
+  "apk_cn": "https://gh-proxy.com/https://github.com/niaoxin/nynu-app/releases/download/v0.1.51/nanshitong-0.1.51.apk",
+  "page": "https://github.com/niaoxin/nynu-app/releases/tag/v0.1.51",
   "notes": [
-    "修复快递「查无结果」被误显示为「已签收」的问题，移除会返回假数据的旧接口",
-    "扫码默认使用系统相机同款 4:3 完整视野，不再被裁切放大"
+    "快递查单新增百度快递 + 爱查快递 + 快递100 三通道自动切换，绕开快递100每日免费次数限制",
+    "查物流栏支持选填手机后 4 位（顺丰/中通等隐私单可用），网页查看默认切换百度手机端"
   ],
   "channel": "stable"
 }

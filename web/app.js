@@ -220,8 +220,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.50';
-const APP_CODE = 51;
+const APP_VERSION = '0.1.51';
+const APP_CODE = 52;
 
 /* 功能说明书的地址（2026-11-15）。
  *
@@ -18090,12 +18090,12 @@ function pcOpenTrack(no, carrier) {
     if (!Android.parcelOpenTrack(no, carrier || 'auto')) toast('打不开物流查询页');
     return;
   }
-  const url = isBaidu
-    ? ('https://m.baidu.com/s?word=' + encodeURIComponent((label ? label + ' ' : '') + no))
-    : ('https://m.kuaidi100.com/result.jsp?nu=' + encodeURIComponent(no));
+  const url = (carrier === 'kuaidi100')
+    ? ('https://m.kuaidi100.com/result.jsp?nu=' + encodeURIComponent(no))
+    : ('https://m.baidu.com/s?word=' + encodeURIComponent((label ? label + ' ' : '') + no));
   if (typeof hvClip === 'function') hvClip(no, () => toast('已复制单号'), () => {});
   if (window.Android && typeof Android.openWeb === 'function') {
-    Android.openWeb(url, isBaidu ? '百度查件' : '物流查询');
+    Android.openWeb(url, carrier === 'kuaidi100' ? '快递100查件' : '物流查询');
   } else {
     window.open(url, '_blank');
   }
@@ -18359,7 +18359,7 @@ function pcRow(x) {
   const raw = x.raw || '';
   const syncing = !!x.syncing;
   const syncMsg = x.syncMsg || '';
-  const syncCls = syncing ? 'busy' : (/(限流|验证|异常|失败|暂无|未查到)/.test(syncMsg) ? 'warn' : '');
+  const syncCls = syncing ? 'busy' : (/(限流|验证|异常|失败|暂无|未查到|后4位|尾号|过期)/.test(syncMsg) ? 'warn' : '');
   const open = pcOpenIds.has(x.id);
   const swiped = (pcSwipedId === x.id);
 
@@ -19149,6 +19149,7 @@ if ($('pcQueryNo')) {
 if ($('pcQueryGo')) {
   $('pcQueryGo').addEventListener('click', () => {
     const raw = ($('pcQueryNo').value || '').trim();
+    const phone = ($('pcQueryPhone') ? $('pcQueryPhone').value : '').replace(/[^0-9]/g, '').slice(-4);
     const hint = $('pcQueryHint');
     if (raw.length < 6) {
       if (hint) { hint.hidden = false; hint.textContent = '请输入至少 6 位快递单号'; }
@@ -19156,12 +19157,18 @@ if ($('pcQueryGo')) {
     }
     if (window.Android && typeof Android.parcelQuery === 'function') {
       let res = null;
-      try { res = JSON.parse(Android.parcelQuery(raw, '') || '{}'); } catch (e) { res = null; }
+      try {
+        const out = (typeof Android.parcelQueryWithPhone === 'function')
+          ? Android.parcelQueryWithPhone(raw, '', phone)
+          : Android.parcelQuery(raw, '');
+        res = JSON.parse(out || '{}');
+      } catch (e) { res = null; }
       if (!res || !res.ok) {
         if (hint) { hint.hidden = false; hint.textContent = (res && res.err) || '单号格式不正确'; }
         return;
       }
       $('pcQueryNo').value = '';
+      if ($('pcQueryPhone')) $('pcQueryPhone').value = '';
       if (hint) { hint.hidden = false; hint.textContent = '已加入列表，正在后台静默查询：' + (res.brand || '快递') + ' · ' + res.trackNo; }
       pcTab = 'all';
       pcLoad(); pcBrief();

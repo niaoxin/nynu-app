@@ -154,8 +154,13 @@ final class ParcelStore {
      * 主动添加一条运单号查询记录。同单号已存在则复用原记录。
      */
     static synchronized JSONObject addQuery(Context c, String rawNo, String brandHint) {
+        return addQuery(c, rawNo, brandHint, "");
+    }
+
+    static synchronized JSONObject addQuery(Context c, String rawNo, String brandHint, String rawPhone) {
         String trackNo = ParcelParse.cleanTrackNo(rawNo);
         if (trackNo.isEmpty()) return null;
+        String phone = ParcelTracker.cleanPhoneTail(rawPhone);
         ParcelParse.Carrier carrier = ParcelParse.detectCarrier(trackNo);
         String brand = (brandHint != null && !brandHint.trim().isEmpty())
                 ? brandHint.trim() : carrier.name;
@@ -173,6 +178,9 @@ final class ParcelStore {
                     if ("快递".equals(o.optString("brand", "")) && !"快递".equals(brand)) {
                         o.put("brand", brand);
                     }
+                    if (!phone.isEmpty()) {
+                        o.put("phone", phone);
+                    }
                     o.put("ts", now);
                 } catch (Throwable ignored) {
                 }
@@ -189,7 +197,7 @@ final class ParcelStore {
         }
 
         String tail = trackNo.length() >= 4 ? trackNo.substring(trackNo.length() - 4) : "";
-        String note = "主动查询单号 " + trackNo + "（点击「查实时物流」查看轨迹，通知栏后续进展会自动同步）";
+        String note = "主动查询单号 " + trackNo + "（正在后台查询，通知栏后续进展也会自动同步）";
         JSONObject o = new JSONObject();
         try {
             o.put("id", Long.toString(now) + "-q" + Math.abs(trackNo.hashCode() % 997));
@@ -202,6 +210,7 @@ final class ParcelStore {
             o.put("brand", brand);
             o.put("trackNo", trackNo);
             o.put("tailNo", tail);
+            o.put("phone", phone);
             o.put("carrierCode", carrier.code);
             o.put("pkg", "query");
             o.put("ts", now);
@@ -364,7 +373,9 @@ final class ParcelStore {
             try {
                 o.put("syncing", false);
                 o.put("syncAt", now);
-                String srcLabel = "kuaidi100".equals(r.source) ? "快递100" : ("kuaidi.com".equals(r.source) ? "快递网" : "远程");
+                String srcLabel = "baidu".equals(r.source) ? "百度"
+                        : ("ickd".equals(r.source) ? "爱查快递"
+                        : ("kuaidi100".equals(r.source) ? "快递100" : "远程"));
                 o.put("syncMsg", "已更新 " + r.nodes.size() + " 条进度（" + srcLabel + "）");
                 if (!r.carrierCode.isEmpty() && !"auto".equals(r.carrierCode)) {
                     o.put("carrierCode", r.carrierCode);
@@ -632,6 +643,7 @@ final class ParcelStore {
             if (!o.has("trackNo")) o.put("trackNo", "");
             if (!o.has("tailNo")) o.put("tailNo", "");
             if (!o.has("carrierCode")) o.put("carrierCode", "");
+            if (!o.has("phone")) o.put("phone", "");
             if (!o.has("syncing")) o.put("syncing", false);
             if (!o.has("syncMsg")) o.put("syncMsg", "");
             if (!o.has("syncAt")) o.put("syncAt", 0L);

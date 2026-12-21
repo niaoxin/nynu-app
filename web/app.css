@@ -8608,12 +8608,21 @@ html[data-theme="dark"] .acctchip:active .acctchip-in { background: rgba(255, 25
 
 /* 主动查物流单号卡（紧凑） */
 .pcquery { padding: 8px 10px; margin-bottom: 8px; }
-.pcq-row { display: flex; align-items: center; gap: 8px; }
+.pcq-row { display: flex; align-items: center; gap: 6px; }
 #pcQueryNo {
   flex: 1; min-width: 0; height: 36px; border: 0; border-radius: 10px;
   padding: 0 10px; background: var(--row-bg); color: var(--text);
   font: inherit; font-size: calc(12.5px*var(--fs-k,1));
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+#pcQueryPhone {
+  flex: none; width: 52px; height: 36px; border: 0; border-radius: 10px;
+  padding: 0 6px; background: var(--row-bg); color: var(--text);
+  font: inherit; font-size: calc(12px*var(--fs-k,1)); text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+#pcQueryPhone::placeholder {
+  color: var(--faint); font-size: calc(11.5px*var(--fs-k,1));
 }
 #pcQueryNo::placeholder {
   color: var(--faint); font-family: inherit;

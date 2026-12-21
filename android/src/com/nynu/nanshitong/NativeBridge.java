@@ -609,6 +609,12 @@ public class NativeBridge {
     /** 自动识别快递公司、加入本地跟踪列表，并在后台静默查进度（不跳转网页）。 */
     @JavascriptInterface
     public String parcelQuery(String rawNo, String brandHint) {
+        return parcelQueryWithPhone(rawNo, brandHint, "");
+    }
+
+    /** 同 parcelQuery，额外支持传入可选手机后 4 位（顺丰/中通等隐私单）。 */
+    @JavascriptInterface
+    public String parcelQueryWithPhone(String rawNo, String brandHint, String phoneTail) {
         org.json.JSONObject res = new org.json.JSONObject();
         try {
             String clean = ParcelParse.cleanTrackNo(rawNo);
@@ -617,8 +623,9 @@ public class NativeBridge {
                 res.put("err", "单号格式不正确（需 6–30 位字母或数字，不能是手机号）");
                 return res.toString();
             }
+            String phone = ParcelTracker.cleanPhoneTail(phoneTail);
             ParcelParse.Carrier carrier = ParcelParse.detectCarrier(clean);
-            org.json.JSONObject item = ParcelStore.addQuery(web.getContext(), clean, brandHint);
+            org.json.JSONObject item = ParcelStore.addQuery(web.getContext(), clean, brandHint, phone);
             if (item == null) {
                 res.put("ok", false);
                 res.put("err", "保存单号失败");
@@ -626,6 +633,7 @@ public class NativeBridge {
             }
             String id = item.optString("id", "");
             String com = item.optString("carrierCode", carrier.code);
+            String savedPhone = item.optString("phone", phone);
             res.put("ok", true);
             res.put("id", id);
             res.put("trackNo", clean);
@@ -634,7 +642,7 @@ public class NativeBridge {
             res.put("fetching", true);
             MainActivity.notifyParcelUpdated();
             // 后台静默拉取最新物流轨迹并自动刷新卡片
-            ParcelTracker.queryAsync(web.getContext(), id, clean, com);
+            ParcelTracker.queryAsync(web.getContext(), id, clean, com, savedPhone);
             return res.toString();
         } catch (Throwable t) {
             return "{\"ok\":false,\"err\":\"查询失败\"}";
@@ -652,7 +660,8 @@ public class NativeBridge {
                 if (o == null || !id.equals(o.optString("id"))) continue;
                 String trackNo = o.optString("trackNo", "");
                 if (trackNo.isEmpty()) return false;
-                ParcelTracker.queryAsync(web.getContext(), id, trackNo, o.optString("carrierCode", "auto"));
+                ParcelTracker.queryAsync(web.getContext(), id, trackNo,
+                        o.optString("carrierCode", "auto"), o.optString("phone", ""));
                 return true;
             }
             return false;
@@ -724,21 +733,21 @@ public class NativeBridge {
     }
 
     private static String buildTrackUrl(String cleanNo, String brand, String com) {
-        if ("baidu".equals(com)) {
-            String b = (brand == null) ? "" : brand.trim();
-            if ("快递".equals(b) || "自动识别".equals(b)) b = "";
-            String q = b.isEmpty() ? cleanNo : (b + " " + cleanNo);
+        if ("kuaidi100".equals(com)) {
             try {
-                return "https://m.baidu.com/s?word=" + java.net.URLEncoder.encode(q, "UTF-8");
+                return "https://m.kuaidi100.com/result.jsp?nu="
+                        + java.net.URLEncoder.encode(cleanNo, "UTF-8");
             } catch (Throwable t) {
-                return "https://m.baidu.com/s?word=" + cleanNo;
+                return "https://m.kuaidi100.com/result.jsp?nu=" + cleanNo;
             }
         }
+        String b = (brand == null) ? "" : brand.trim();
+        if ("快递".equals(b) || "自动识别".equals(b)) b = "";
+        String q = b.isEmpty() ? cleanNo : (b + " " + cleanNo);
         try {
-            return "https://m.kuaidi100.com/result.jsp?nu="
-                    + java.net.URLEncoder.encode(cleanNo, "UTF-8");
+            return "https://m.baidu.com/s?word=" + java.net.URLEncoder.encode(q, "UTF-8");
         } catch (Throwable t) {
-            return "https://m.kuaidi100.com/result.jsp?nu=" + cleanNo;
+            return "https://m.baidu.com/s?word=" + cleanNo;
         }
     }
 
